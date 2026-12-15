@@ -202,7 +202,7 @@ export function BatchOperationBar() {
 
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">生成模式</label>
-              <div className="flex gap-3">
+              <div className="batch-mode-choices">
                 {(['MISSING', 'ALL'] as const).map((mode) => (
                   <Button
                     block

@@ -24,7 +24,7 @@ export function FeedbackHost() {
           const Icon = meta.icon
           return (
             <div
-              className={`pointer-events-auto flex items-start gap-3 rounded-2xl border bg-white/95 p-4 shadow-[0_24px_80px_rgba(15,23,42,0.22)] backdrop-blur-xl ${meta.className}`}
+              className={`app-toast pointer-events-auto flex items-start gap-3 rounded-2xl border bg-white/95 p-4 shadow-[0_24px_80px_rgba(15,23,42,0.22)] backdrop-blur-xl ${meta.className}`}
               key={toast.id}
               role={toast.tone === 'error' ? 'alert' : 'status'}
             >
@@ -49,7 +49,7 @@ export function FeedbackHost() {
       {snapshot.confirm ? (
         <div
           aria-modal="true"
-          className="fixed inset-0 z-[2300] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
+          className="app-confirm fixed inset-0 z-[2300] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
           role="dialog"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) feedback.resolveConfirm(false)

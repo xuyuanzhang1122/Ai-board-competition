@@ -111,11 +111,12 @@ export function PropBindingsCell({ bindings, shot }: PropBindingsCellProps) {
             <Popover.Portal>
               <Popover.Content
                 aria-label="本镜道具列表"
-                className="prop-photo-menu z-[900] w-72 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
-                collisionPadding={12}
+                className="prop-photo-menu z-[900] max-w-[min(420px,calc(100vw-24px))] rounded-xl border p-3 shadow-xl"
+                align="start"
+                collisionPadding={16}
                 id={listId}
                 ref={contentRef}
-                side="right"
+                side="bottom"
                 sideOffset={6}
                 onCloseAutoFocus={(event) => event.preventDefault()}
                 onEscapeKeyDown={restoreFocus}
