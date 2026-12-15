@@ -194,4 +194,60 @@ describe('GuideBoard failure and retry states', () => {
     expect(onChoose).toHaveBeenNthCalledWith(1, 'guide:direction:2')
     expect(onChoose).toHaveBeenNthCalledWith(2, 'guide:partial:1')
   })
+
+  it('shows prominent READY handoff banner button and editor link', () => {
+    const onChoose = vi.fn()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <MemoryRouter>
+          <GuideBoard
+            busy={false}
+            hasTextModel={false}
+            messages={[]}
+            modelSelect={null}
+            options={[{ token: 'guide:project', label: '导入分镜编辑页' }]}
+            phase="READY"
+            projectId={null}
+            topic={topic}
+            onChoose={onChoose}
+          />
+        </MemoryRouter>,
+      )
+    })
+
+    const banner = container.querySelector('.toolbox-handoff-banner')
+    expect(banner?.textContent).toContain('分镜已确认就绪')
+    const bannerBtn = banner?.querySelector('button')
+    expect(bannerBtn?.textContent).toBe('导入分镜编辑页')
+    act(() => {
+      bannerBtn!.click()
+    })
+    expect(onChoose).toHaveBeenCalledWith('guide:project')
+
+    // When projectId exists, banner and next-bar expose direct links to /editor/<id>
+    act(() => {
+      root!.render(
+        <MemoryRouter>
+          <GuideBoard
+            busy={false}
+            hasTextModel={false}
+            messages={[]}
+            modelSelect={null}
+            options={[{ token: 'guide:project', label: '导入分镜编辑页' }]}
+            phase="READY"
+            projectId={42}
+            topic={topic}
+            onChoose={onChoose}
+          />
+        </MemoryRouter>,
+      )
+    })
+
+    const links = Array.from(container.querySelectorAll('a'))
+    expect(links.some((a) => a.getAttribute('href') === '/editor/42')).toBe(true)
+  })
 })

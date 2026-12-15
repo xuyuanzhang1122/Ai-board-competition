@@ -686,19 +686,30 @@ public class AsyncImageTaskService {
 
     private String downloadAndUploadToOss(String imageUrl, Long jobId, int index) {
         try {
-            URL url = new URL(imageUrl);
-            URLConnection connection = url.openConnection();
-            connection.setConnectTimeout(30000);
-            connection.setReadTimeout(60000);
-
-            String contentType = connection.getContentType();
-            if (contentType == null) {
-                contentType = "image/jpeg";
+            java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(15))
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .build();
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(imageUrl))
+                    .timeout(java.time.Duration.ofSeconds(60))
+                    .header("User-Agent", "Mozilla/5.0")
+                    .GET()
+                    .build();
+            java.net.http.HttpResponse<byte[]> response = http.send(request,
+                    java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new BusinessException(ResultCode.OSS_ERROR, "图片下载失败, HTTP状态码: " + response.statusCode());
             }
+            String contentType = response.headers().firstValue("content-type")
+                    .map(value -> value.split(";")[0].trim())
+                    .filter(value -> !value.isBlank())
+                    .orElse("image/png");
             String fileName = String.format("ai_image_%d_%d%s", jobId, index, getExtensionFromContentType(contentType));
-            try (InputStream inputStream = connection.getInputStream()) {
+            try (InputStream inputStream = new ByteArrayInputStream(response.body())) {
                 return storageService.uploadAsset(inputStream, fileName, contentType);
             }
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("图片下载或上传失败 - url: {}", imageUrl, e);
             throw new BusinessException(ResultCode.OSS_ERROR, "图片下载失败: " + e.getMessage());

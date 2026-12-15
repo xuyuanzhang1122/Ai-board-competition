@@ -30,6 +30,22 @@ public record ProjectVO(
         String status,
         Integer shotCount,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        Boolean guided
 ) {
+    public ProjectVO(
+            Long id,
+            Long folderId,
+            String folderName,
+            String name,
+            String aspectRatio,
+            String styleCode,
+            String eraSetting,
+            String status,
+            Integer shotCount,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
+        this(id, folderId, folderName, name, aspectRatio, styleCode, eraSetting, status, shotCount, createdAt, updatedAt, false);
+    }
 }

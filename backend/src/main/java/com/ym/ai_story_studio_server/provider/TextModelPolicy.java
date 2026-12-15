@@ -13,7 +13,15 @@ public class TextModelPolicy {
     private final TextGenerationProvider provider;
 
     public void validateForEnable(AiModel model) {
-        if (model.getType() == null || !"LANGUAGE".equalsIgnoreCase(model.getType().trim())) {
+        String type = model.getType() == null ? "" : model.getType().trim();
+        if ("IMAGE".equalsIgnoreCase(type) || "VIDEO".equalsIgnoreCase(type)) {
+            if (VerifiedMediaModels.isVerified(model)) {
+                return;
+            }
+            throw new BusinessException(ResultCode.CONFIG_ERROR,
+                    "图片/视频新供应商尚未完成接入与预算核验，不能启用");
+        }
+        if (!"LANGUAGE".equalsIgnoreCase(type)) {
             throw new BusinessException(ResultCode.CONFIG_ERROR,
                     "图片/视频新供应商尚未完成接入与预算核验，不能启用");
         }

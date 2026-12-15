@@ -70,8 +70,15 @@ export function ToolboxPage() {
   const guided = !guide || guide.enabled
   const activeTopic = guide?.topics.find((item) => item.id === (state.workspace?.topicId || pickedTopicId)) ?? null
   const scrollRef = useRef<HTMLDivElement>(null)
+  const pendingProjectNavRef = useRef(false)
   const hasMessages = state.messages.length > 0
   const activeTasks = state.messages.some(isActiveTask)
+  useEffect(() => {
+    if (pendingProjectNavRef.current && state.workspace?.projectId) {
+      pendingProjectNavRef.current = false
+      navigate(`/editor/${state.workspace.projectId}`)
+    }
+  }, [navigate, state.workspace?.projectId])
   useEffect(() => {
     chatStore.getState().bindAccount(account)
     setContent('')
@@ -141,6 +148,10 @@ export function ToolboxPage() {
   const send = async (draft = content) => {
     if (draft !== content) setContent(draft)
     const trimmed = draft.trim()
+    if (trimmed === 'guide:project' && state.workspace?.projectId) {
+      navigate(`/editor/${state.workspace.projectId}`)
+      return
+    }
     const isGuideDraft = guided && trimmed.startsWith('guide:')
     const needsTextModel = !isGuideDraft || guideStepNeedsTextModel(trimmed)
     const hasValidModel = Boolean(model) && !modelError && availableModels.some((item) => item.code === model)
@@ -156,6 +167,9 @@ export function ToolboxPage() {
       (needsTextModel && !hasValidModel)
     )
       return
+    if (trimmed === 'guide:project') {
+      pendingProjectNavRef.current = true
+    }
     setCreating(true)
     try {
       const chosen = guide?.topics.find((item) => draft === `guide:topic:${item.id}`)
@@ -166,7 +180,13 @@ export function ToolboxPage() {
       const accepted = await chatStore.getState().send(draft, hasValidModel ? model : '')
       if (accepted && chatStore.getState().activeId === id)
         setContent((previous) => (previous === draft ? '' : previous))
+      const createdProjectId = chatStore.getState().workspace?.projectId
+      if (trimmed === 'guide:project' && createdProjectId) {
+        pendingProjectNavRef.current = false
+        navigate(`/editor/${createdProjectId}`)
+      }
     } catch (error) {
+      if (trimmed === 'guide:project') pendingProjectNavRef.current = false
       if (chatStore.getState().account === account)
         chatStore.setState({
           error: error instanceof Error ? error.message : '创建会话失败，请重试',

@@ -14,7 +14,7 @@ const STEPS: Record<string, string> = {
   'guide:partial:1': '重生成第 1 镜',
   'guide:unlock': '解除锁定',
   'guide:export': '导出六 Sheet Excel',
-  'guide:project': '建立项目并进入编辑器',
+  'guide:project': '导入分镜编辑页',
   'guide:image': '生成这个标题的画面',
   'guide:video': '生成这个标题的短视频',
 }

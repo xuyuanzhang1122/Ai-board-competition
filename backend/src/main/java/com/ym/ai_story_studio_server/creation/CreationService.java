@@ -160,13 +160,22 @@ public class CreationService {
         db.update("UPDATE creation_runs SET applied=TRUE WHERE id=?",r.id());
         return update(d,next,"ADOPT_"+r.stage(),runId);
     });}
-    public ProjectResult createProject(long id,ProjectRequest request){return tx.execute(t->{
+    public ProjectResult createProject(long id,ProjectRequest request){
+        return createProject(id, request, null);
+    }
+
+    public ProjectResult createProject(long id,ProjectRequest request,StoryboardProjectWriter.GuidedImport guidedImport){return tx.execute(t->{
         Draft d=owned(id,true);requestId(request.requestId());
-        if(d.projectId()!=null){var row=db.queryForMap("SELECT project_request_id FROM creation_drafts WHERE id=?",id);require(Objects.equals(row.get("project_request_id"),request.requestId()),"此创作已建立项目，请打开现有项目");return new ProjectResult(d.projectId());}
+        if(d.projectId()!=null){
+            if(guidedImport!=null)return new ProjectResult(d.projectId());
+            var row=db.queryForMap("SELECT project_request_id FROM creation_drafts WHERE id=?",id);
+            require(Objects.equals(row.get("project_request_id"),request.requestId()),"此创作已建立项目，请打开现有项目");
+            return new ProjectResult(d.projectId());
+        }
         revision(d,request.revision());Body b=d.body();require(b.scriptConfirmed()&&b.boardConfirmed()&&b.scriptVersion()==b.boardScriptVersion(),"请确认当前剧本和分镜后再建项目");
         contract.validate(b.storyboard(),b.brief().duration(),contract.sources(b.brief()));
         String model=d.runs().stream().filter(r->r.applied()).map(Run::model).findFirst().orElse("");
-        long project=projects.create(user(),b,model);
+        long project=projects.create(user(),b,model,guidedImport);
         db.update("UPDATE creation_drafts SET project_id=?,project_request_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",project,request.requestId(),id);
         event(id,d.revision(),"CREATE_PROJECT",null,b,b);return new ProjectResult(project);
     });}

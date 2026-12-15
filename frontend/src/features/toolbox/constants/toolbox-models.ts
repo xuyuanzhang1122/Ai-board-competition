@@ -59,9 +59,47 @@ export const DEFAULT_VIDEO_CAPABILITY: VideoCapability = {
 
 export const TEXT_CAPABILITY_BY_CODE: Record<string, TextCapability> = {}
 
-// No media model is available until official capability, account and budget verification.
-export const IMAGE_CAPABILITY_BY_CODE: Record<string, ImageCapability> = {}
-export const VIDEO_CAPABILITY_BY_CODE: Record<string, VideoCapability> = {}
+// Verified competition media models (Agnes AI default, Zhipu fallback).
+export const VERIFIED_IMAGE_MODELS = ['agnes-image-2.5-flash', 'cogview-3-flash'] as const
+export const VERIFIED_VIDEO_MODELS = ['agnes-video-2.5-flash', 'cogvideox-flash'] as const
+export const DEFAULT_IMAGE_MODEL = 'agnes-image-2.5-flash'
+export const DEFAULT_VIDEO_MODEL = 'agnes-video-2.5-flash'
+
+export const IMAGE_CAPABILITY_BY_CODE: Record<string, ImageCapability> = {
+  'agnes-image-2.5-flash': {
+    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    costPerItem: 0,
+    description: 'Agnes AI 默认生图模型（支持自动回退智谱）',
+    maxCount: 4,
+    name: 'Agnes 图片 2.5 Flash',
+  },
+  'cogview-3-flash': {
+    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    costPerItem: 0,
+    description: '智谱 CogView-3-Flash 备用生图模型',
+    maxCount: 4,
+    name: '智谱 CogView-3-Flash（备用）',
+  },
+}
+
+export const VIDEO_CAPABILITY_BY_CODE: Record<string, VideoCapability> = {
+  'agnes-video-2.5-flash': {
+    aspectRatios: ['16:9', '9:16', '1:1'],
+    costPerSecond: 0,
+    description: 'Agnes AI 默认视频模型（支持自动回退智谱）',
+    durations: [5, 10],
+    name: 'Agnes 视频 2.5 Flash',
+    resolutions: ['1280x720', '720x1280', '1024x1024'],
+  },
+  'cogvideox-flash': {
+    aspectRatios: ['16:9', '9:16', '1:1'],
+    costPerSecond: 0,
+    description: '智谱 CogVideoX-Flash 备用视频模型',
+    durations: [5],
+    name: '智谱 CogVideoX-Flash（备用）',
+    resolutions: ['1280x720', '720x1280', '1024x1024'],
+  },
+}
 
 function getCapability(
   type: 'TEXT' | 'IMAGE' | 'VIDEO',

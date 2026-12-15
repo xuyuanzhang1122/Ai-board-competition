@@ -125,6 +125,66 @@ export function GuideBoard({
           </li>
         ))}
       </ol>
+      {phase === 'READY' ? (
+        <div
+          className="toolbox-handoff-banner"
+          role="region"
+          aria-label="分镜已就绪，导入分镜编辑页"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '14px 18px',
+            borderRadius: '12px',
+            border: '1px solid #0ea5e9',
+            background: '#f0f9ff',
+            marginBottom: '12px',
+          }}
+        >
+          <div>
+            <strong>分镜已确认就绪</strong>
+            <p style={{ margin: '4px 0 0', fontSize: '13px' }}>
+              一键导入分镜脚本、画面提示词、角色场景与参考图，进入分镜编辑页逐镜生成画面与视频。
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {projectId ? (
+              <Link
+                to={`/editor/${projectId}`}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  background: '#0284c7',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                }}
+              >
+                导入分镜编辑页
+              </Link>
+            ) : (
+              <button
+                disabled={busy}
+                type="button"
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  background: '#0284c7',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  border: 'none',
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                }}
+                onClick={() => onChoose('guide:project')}
+              >
+                导入分镜编辑页
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
       <div className="toolbox-guide-doc">
         <section>
           <h2>1 · 已准备的资料</h2>
@@ -269,7 +329,7 @@ export function GuideBoard({
               {option.label || guideLabel(option.token)}
             </button>
           ))}
-          {projectId ? <Link to={`/editor/${projectId}`}>打开分镜编辑器</Link> : null}
+          {projectId ? <Link to={`/editor/${projectId}`}>打开分镜编辑页</Link> : null}
           {modelSelect}
         </div>
       </div>

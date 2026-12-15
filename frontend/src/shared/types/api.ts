@@ -70,6 +70,7 @@ export interface ProjectVO {
   // Additional fields that may be returned by backend
   description?: string
   coverUrl?: string
+  guided?: boolean
   shotCount?: number
   title?: string  // Alias for name for compatibility
 }

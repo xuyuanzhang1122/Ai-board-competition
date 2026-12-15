@@ -1,7 +1,7 @@
 import './editor.css'
 
 import { Button } from '@lobehub/ui'
-import { FileDown, FileText, Home, Images, Settings } from 'lucide-react'
+import { FileDown, FileText, Film, Home, Images, Settings } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
@@ -11,6 +11,7 @@ import type { ExportRequest } from '@/shared/types/api'
 
 import { AssetVersionModal } from './components/dialogs/AssetVersionModal'
 import { ModelConfigModal } from './components/dialogs/ModelConfigModal'
+import { PreviewPlayerModal } from './components/dialogs/PreviewPlayerModal'
 import {
   buildScriptContent,
   collectReadyAssets,
@@ -60,6 +61,7 @@ export function EditorPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [versionRequest, setVersionRequest] = useState<AssetVersionDialogRequest | null>(null)
   const [modelConfigOpen, setModelConfigOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportJobId, setExportJobId] = useState<number | null>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
@@ -82,6 +84,7 @@ export function EditorPage() {
     setExportOpen(false)
     setExportJobId(null)
     setModelConfigOpen(false)
+    setPreviewOpen(false)
   }), [resetEditor])
 
   useEffect(() => {
@@ -225,6 +228,15 @@ export function EditorPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             className="h-8"
+            disabled={shots.length === 0}
+            icon={Film}
+            size="small"
+            onClick={() => setPreviewOpen(true)}
+          >
+            预览成片
+          </Button>
+          <Button
+            className="h-8"
             icon={Settings}
             size="small"
             onClick={() => setModelConfigOpen(true)}
@@ -294,6 +306,14 @@ export function EditorPage() {
       ) : null}
       {modelConfigOpen ? (
         <ModelConfigModal open onClose={() => setModelConfigOpen(false)} />
+      ) : null}
+      {previewOpen ? (
+        <PreviewPlayerModal
+          open
+          projectName={currentProject?.name}
+          shots={shots}
+          onClose={() => setPreviewOpen(false)}
+        />
       ) : null}
       {exportOpen ? (
         <ExportModal

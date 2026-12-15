@@ -319,10 +319,65 @@ public class ConversationStudio {
 
     private Handled project(long sessionId, Workspace workspace) {
         if (workspace.creationId == null) return done("还没有可建项的分镜。", "STORYBOARD");
+        if (workspace.projectId != null) {
+            return done("项目已导入分镜编辑页：/editor/" + workspace.projectId, "STORYBOARD");
+        }
         var draft = creation.detail(workspace.creationId);
-        var result = creation.createProject(draft.id(), new ProjectRequest(draft.revision(), UUID.randomUUID().toString()));
+        if (draft.projectId() != null) {
+            save(sessionId, "READY", draft.body().brief(), workspace.brainstormId, draft.id(), draft.projectId(), null, null);
+            return done("项目已导入分镜编辑页：/editor/" + draft.projectId(), "STORYBOARD");
+        }
+        String topicId = workspace.topic();
+        com.ym.ai_story_studio_server.creation.StoryboardProjectWriter.GuidedImport guidedImport = null;
+        if (topicId != null && !topicId.isBlank()) {
+            GuidedReference ref = resolveGuidedReferenceImage(sessionId, topicId);
+            guidedImport = new com.ym.ai_story_studio_server.creation.StoryboardProjectWriter.GuidedImport(
+                    topicId,
+                    GuideTopics.stylePrefix(topicId),
+                    ref.url(),
+                    ref.preset()
+            );
+        }
+        String deterministicRequestId = "guide-project-" + sessionId + "-" + draft.id();
+        var result = creation.createProject(draft.id(), new ProjectRequest(draft.revision(), deterministicRequestId), guidedImport);
         save(sessionId, "READY", draft.body().brief(), workspace.brainstormId, draft.id(), result.projectId(), null, null);
-        return done("项目已建立。可以打开分镜编辑器继续调整：/editor/" + result.projectId(), "STORYBOARD");
+        return done("项目已导入分镜编辑页：/editor/" + result.projectId(), "STORYBOARD");
+    }
+
+    private record GuidedReference(String url, boolean preset) {}
+
+    private GuidedReference resolveGuidedReferenceImage(long sessionId, String topicId) {
+        try {
+            var rows = db.queryForList("""
+                    SELECT result_url, content FROM toolbox_chat_messages
+                    WHERE session_id=? AND role='ASSISTANT' AND type='IMAGE' AND status='SUCCEEDED'
+                      AND result_url IS NOT NULL AND result_url <> ''
+                    ORDER BY id DESC LIMIT 1
+                    """, sessionId);
+            if (!rows.isEmpty()) {
+                String url = String.valueOf(rows.get(0).get("result_url"));
+                String content = rows.get(0).get("content") == null ? "" : String.valueOf(rows.get(0).get("content"));
+                if (!url.isBlank()) {
+                    return new GuidedReference(url, content.contains("预生成/历史结果"));
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall through to preset lookup if chat messages table is unavailable in unit tests.
+        }
+        try {
+            var presets = db.queryForList(
+                    "SELECT media_url FROM guide_preset_media WHERE topic_id=? AND kind='IMAGE' LIMIT 1",
+                    topicId);
+            if (!presets.isEmpty() && presets.get(0).get("media_url") != null) {
+                String url = String.valueOf(presets.get(0).get("media_url"));
+                if (!url.isBlank()) {
+                    return new GuidedReference(url, true);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Preset table optional in minimal unit tests.
+        }
+        return new GuidedReference(null, false);
     }
 
     private Handled reviseScript(long sessionId, Workspace workspace, String content, String model) {
@@ -499,8 +554,8 @@ public class ConversationStudio {
                 list.add(new GuideOption("guide:unlock", "解除锁定"));
             }
             case "READY" -> {
+                list.add(new GuideOption("guide:project", "导入分镜编辑页"));
                 list.add(new GuideOption("guide:export", "导出六 Sheet Excel"));
-                list.add(new GuideOption("guide:project", "建立项目并进入编辑器"));
             }
             default -> { }
         }

@@ -24,7 +24,7 @@ describe('model config store', () => {
     Object.assign(globalThis, { localStorage: createStorage() })
   })
 
-  it('clears retired media defaults, saved preferences and project overrides', () => {
+  it('replaces retired media defaults, saved preferences and project overrides with verified Agnes defaults', () => {
     localStorage.setItem('competition_model_config_v2', JSON.stringify({
       languageModel: 'mimo-v2.6-pro',
       characterImageModel: 'gemini-3-pro-image-preview',
@@ -34,11 +34,18 @@ describe('model config store', () => {
     }))
     const store = createModelConfigStore({ videoModel: 'sd-api-2-fast-720p' })
     expect(store.getState()).toMatchObject({
-      languageModel: 'mimo-v2.6-pro', characterImageModel: '', sceneImageModel: '', shotImageModel: '', videoModel: '',
+      languageModel: 'mimo-v2.6-pro',
+      characterImageModel: 'agnes-image-2.5-flash',
+      sceneImageModel: 'agnes-image-2.5-flash',
+      shotImageModel: 'agnes-image-2.5-flash',
+      videoModel: 'agnes-video-2.5-flash',
     })
+    store.getState().updateConfig({ shotImageModel: 'cogview-3-flash', videoModel: 'cogvideox-flash' })
+    expect(store.getState().shotImageModel).toBe('cogview-3-flash')
+    expect(store.getState().videoModel).toBe('cogvideox-flash')
     store.getState().updateConfig({ shotImageModel: 'gpt-image-2', videoModel: 'unverified-model' })
-    expect(store.getState().shotImageModel).toBe('')
-    expect(store.getState().videoModel).toBe('')
+    expect(store.getState().shotImageModel).toBe('agnes-image-2.5-flash')
+    expect(store.getState().videoModel).toBe('agnes-video-2.5-flash')
   })
 
   it('starts with default values', () => {
@@ -67,7 +74,7 @@ describe('model config store', () => {
     )
     const state = createModelConfigStore().getState()
     expect(state.languageModel).toBe('')
-    expect(state.sceneImageModel).toBe('')
+    expect(state.sceneImageModel).toBe('agnes-image-2.5-flash')
     state.updateConfig({ languageModel: '<invalid>' })
     expect(createModelConfigStore().getState().languageModel).toBe('')
   })
@@ -100,7 +107,7 @@ describe('model config store', () => {
 
     const useStore = createModelConfigStore()
     const state = useStore.getState()
-    expect(state.sceneImageModel).toBe('')
+    expect(state.sceneImageModel).toBe('agnes-image-2.5-flash')
     expect(state.languageModel).toBe(DEFAULT_MODEL_CONFIG.languageModel)
   })
 

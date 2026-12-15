@@ -566,7 +566,10 @@ public class BatchGenerationService {
                 referenceImageUrls != null ? referenceImageUrls.size() : 0);
 
         // 验证项目存在性和权限
-        validateProjectAccess(userId, projectId);
+        Project project = validateProjectAccess(userId, projectId);
+        if (Integer.valueOf(1).equals(project.getGuided()) && customPrompt != null && !customPrompt.isBlank()) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "引导演示项目不支持自定义提示词，请使用已准备好的画面描述");
+        }
         validateShotIds(projectId, java.util.List.of(shotId));
         assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_SHOT_IMG");
 
@@ -683,6 +686,13 @@ public class BatchGenerationService {
         }
         if (!shot.getProjectId().equals(projectId)) {
             throw new BusinessException(ResultCode.ACCESS_DENIED, "分镜不属于该项目");
+        }
+        if (Integer.valueOf(1).equals(project.getGuided())) {
+            String storedPrompt = shot.getScriptText() == null ? "" : shot.getScriptText().trim();
+            String incomingPrompt = request.prompt() == null ? "" : request.prompt().trim();
+            if (!incomingPrompt.isEmpty() && !incomingPrompt.equals(storedPrompt)) {
+                throw new BusinessException(ResultCode.PARAM_INVALID, "引导演示项目不支持自定义提示词，请使用已准备好的画面描述");
+            }
         }
         assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
 

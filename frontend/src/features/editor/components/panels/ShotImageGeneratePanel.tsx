@@ -20,6 +20,7 @@ import { modelOptionLabel } from '@/shared/components/ModelProviderIcon'
 import { assetApi, generationApi, imageUtilApi, jobApi } from '../../api'
 import { useModelConfigStore } from '../../model-config-store'
 import type { ShotGenerationPanelData } from '../../panel-manager-store'
+import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
 import { useAvailableModels } from '../../useAvailableModels'
 import { defaultNotifier } from './asset-edit/notifier'
@@ -55,6 +56,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
   const registerGenerationJob = useEditorStore((state) => state.registerGenerationJob)
   const projectId = useEditorStore((state) => state.projectId)
   const configuredModel = useModelConfigStore((state) => state.shotImageModel)
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
   const { loading: modelsLoading, models } = useAvailableModels('IMAGE')
   const shot = useEditorStore((state) => state.shots.find((item) => item.id === shotId))
 
@@ -126,7 +128,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
     try {
       const results = await generateShotImages(
         {
-          additionalReferenceUrls: [referenceImageUrl],
+          additionalReferenceUrls: isGuided ? [] : [referenceImageUrl],
           aspectRatio,
           model,
           projectId,
@@ -278,6 +280,14 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
 
       <div className="space-y-6 p-6">
         {unavailableMessage ? <p className="text-sm text-slate-500" role="status">{unavailableMessage}</p> : null}
+        {isGuided ? (
+          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4" data-testid="guided-shot-prompt">
+            <p className="mb-1.5 text-xs font-medium text-sky-700">引导演示：使用已准备好的画面描述</p>
+            <p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">
+              {shot?.scriptText || '暂无分镜描述'}
+            </p>
+          </div>
+        ) : null}
         <div className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
           {previewUrl ? (
             <img alt={`分镜 ${shotNo} 预览`} className="size-full object-cover" src={previewUrl} />
@@ -303,7 +313,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
           />
           <Button
             className="absolute bottom-3 right-3"
-            disabled={isUploading}
+            disabled={isUploading || isGuided}
             size="small"
             onClick={() => localInputRef.current?.click()}
           >
@@ -315,16 +325,20 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
           <div className="mb-3 flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-slate-700">参考图</p>
-              <p className="text-xs text-slate-400">角色、场景、道具与手动参考图会合并为一张</p>
+              <p className="text-xs text-slate-400">
+                {isGuided ? '引导演示模式已禁用自定义参考图上传，自动使用已准备好的分镜参考资产' : '角色、场景、道具与手动参考图会合并为一张'}
+              </p>
             </div>
             <input
               accept="image/*"
               className="hidden"
+              disabled={isGuided}
               ref={referenceInputRef}
               type="file"
               onChange={(event) => void handleReferenceUpload(event)}
             />
             <Button
+              disabled={isGuided}
               icon={ImagePlus}
               loading={isUploading}
               size="small"

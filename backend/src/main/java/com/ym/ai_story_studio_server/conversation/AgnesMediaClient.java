@@ -59,38 +59,74 @@ public final class AgnesMediaClient implements GuideMediaProvider {
     @Override public String videoModel() { return VIDEO_MODEL; }
     @Override public boolean configured() { return !apiKey.isBlank(); }
 
+    public static String mapImageRatio(String aspectRatio) {
+        if (aspectRatio == null || aspectRatio.isBlank()) return "16:9";
+        return switch (aspectRatio.trim()) {
+            case "16:9", "9:16", "1:1", "4:3", "3:4" -> aspectRatio.trim();
+            case "21:9", "2:1", "3:2" -> "16:9";
+            case "1:2", "2:3" -> "9:16";
+            default -> "16:9";
+        };
+    }
+
+    public static String mapVideoAspectRatio(String aspectRatio) {
+        if (aspectRatio == null || aspectRatio.isBlank()) return "16:9";
+        return switch (aspectRatio.trim()) {
+            case "9:16", "1:2", "2:3", "3:4" -> "9:16";
+            case "1:1" -> "1:1";
+            default -> "16:9";
+        };
+    }
+
     public String imageRequest(String prompt) {
+        return imageRequest(prompt, "16:9");
+    }
+
+    public String imageRequest(String prompt, String aspectRatio) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", IMAGE_MODEL);
         body.put("prompt", clip(prompt, 2000));
         body.put("size", "1K");
-        body.put("ratio", "16:9");
+        body.put("ratio", mapImageRatio(aspectRatio));
         body.put("extra_body", Map.of("response_format", "url"));
         return write(body);
     }
 
     public String videoRequest(String prompt) {
+        return videoRequest(prompt, "16:9", 5);
+    }
+
+    public String videoRequest(String prompt, String aspectRatio, Integer seconds) {
+        int sec = (seconds != null && seconds >= 8) ? 10 : 5;
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", VIDEO_MODEL);
         body.put("prompt", clip(prompt, 2000));
-        body.put("seconds", "5");
+        body.put("seconds", String.valueOf(sec));
         body.put("mode", "text");
         body.put("size", "720P");
-        body.put("aspect_ratio", "16:9");
+        body.put("aspect_ratio", mapVideoAspectRatio(aspectRatio));
         return write(body);
     }
 
     @Override
     public String generateImage(String prompt) {
+        return generateImage(prompt, "16:9");
+    }
+
+    public String generateImage(String prompt, String aspectRatio) {
         requireKey();
-        JsonNode node = read(transport.post("/v1/images/generations", imageRequest(prompt), apiKey));
+        JsonNode node = read(transport.post("/v1/images/generations", imageRequest(prompt, aspectRatio), apiKey));
         return requireUrl(node.path("data").path(0).path("url").asText(""));
     }
 
     @Override
     public String submitVideo(String prompt) {
+        return submitVideo(prompt, "16:9", 5);
+    }
+
+    public String submitVideo(String prompt, String aspectRatio, Integer seconds) {
         requireKey();
-        JsonNode node = read(transport.post("/v1/videos", videoRequest(prompt), apiKey));
+        JsonNode node = read(transport.post("/v1/videos", videoRequest(prompt, aspectRatio, seconds), apiKey));
         String id = firstNonBlank(
                 node.path("id").asText(""),
                 node.path("video_id").asText(""),

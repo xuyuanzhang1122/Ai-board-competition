@@ -9,6 +9,7 @@ import { modelOptionLabel } from '@/shared/components/ModelProviderIcon'
 import { assetApi, generationApi, jobApi } from '../../api'
 import { useModelConfigStore } from '../../model-config-store'
 import type { ShotGenerationPanelData } from '../../panel-manager-store'
+import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
 import { useAvailableModels } from '../../useAvailableModels'
 import { defaultNotifier } from './asset-edit/notifier'
@@ -51,6 +52,7 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   const registerGenerationJob = useEditorStore((state) => state.registerGenerationJob)
   const projectId = useEditorStore((state) => state.projectId)
   const configuredModel = useModelConfigStore((state) => state.videoModel)
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
   const { loading: modelsLoading, models } = useAvailableModels('VIDEO')
   const shot = useEditorStore((state) => state.shots.find((item) => item.id === shotId))
 
@@ -224,6 +226,14 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
 
       <div className="space-y-6 p-6">
         {unavailableMessage ? <p className="text-sm text-slate-500" role="status">{unavailableMessage}</p> : null}
+        {isGuided ? (
+          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4" data-testid="guided-video-prompt">
+            <p className="mb-1.5 text-xs font-medium text-sky-700">引导演示：使用已准备好的画面描述</p>
+            <p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">
+              {shot?.scriptText || '暂无分镜描述'}
+            </p>
+          </div>
+        ) : null}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
           <div className="flex aspect-video items-center justify-center">
             {previewItem?.resultUrl ? (

@@ -73,7 +73,17 @@ public class GuideRateLimiter {
     }
 
     public void checkAndConsume(Category category, String clientIp) {
+        checkAndConsume(category, clientIp, 1);
+    }
+
+    public void checkAndConsume(Category category, int count) {
         if (category == null || !properties.isEnabled()) return;
+        checkAndConsume(category, resolveCurrentRequestIp(), count);
+    }
+
+    public void checkAndConsume(Category category, String clientIp, int count) {
+        if (category == null || !properties.isEnabled()) return;
+        int units = Math.max(1, count);
         Instant now = clock.instant();
         Instant cutoff = now.minus(IP_WINDOW);
         LocalDate today = LocalDate.now(clock);
@@ -87,7 +97,7 @@ public class GuideRateLimiter {
             // 1. Check global daily cap first
             int dailyLimit = globalLimit(category);
             int dailyUsed = globalDailyCounts.getOrDefault(category, 0);
-            if (dailyUsed >= dailyLimit) {
+            if (dailyUsed + units > dailyLimit) {
                 throw new BusinessException(ResultCode.REQUEST_TOO_FREQUENT, globalCapMessage(category));
             }
 
@@ -106,8 +116,9 @@ public class GuideRateLimiter {
                 if (ipLimit <= 0) {
                     throw new BusinessException(ResultCode.REQUEST_TOO_FREQUENT, perIpMessage(category, ipLimit, 60));
                 }
-                if (deque != null && deque.size() >= ipLimit) {
-                    Instant oldest = deque.peekFirst();
+                int usedInWindow = deque == null ? 0 : deque.size();
+                if (usedInWindow + units > ipLimit) {
+                    Instant oldest = deque == null ? null : deque.peekFirst();
                     long waitMinutes = oldest == null ? 1L
                             : Math.max(1L, (long) Math.ceil(Duration.between(now, oldest.plus(IP_WINDOW)).toSeconds() / 60.0));
                     throw new BusinessException(ResultCode.REQUEST_TOO_FREQUENT, perIpMessage(category, ipLimit, waitMinutes));
@@ -115,7 +126,7 @@ public class GuideRateLimiter {
             }
 
             // 3. Both checks passed: record consumption
-            globalDailyCounts.put(category, dailyUsed + 1);
+            globalDailyCounts.put(category, dailyUsed + units);
             if (normalizedIp != null) {
                 EnumMap<Category, Deque<Instant>> bucket = ipBuckets.get(normalizedIp);
                 if (bucket == null) {
@@ -124,7 +135,9 @@ public class GuideRateLimiter {
                     ipBuckets.put(normalizedIp, bucket);
                 }
                 Deque<Instant> target = bucket.computeIfAbsent(category, k -> new ArrayDeque<>());
-                target.addLast(now);
+                for (int i = 0; i < units; i++) {
+                    target.addLast(now);
+                }
             }
         }
     }

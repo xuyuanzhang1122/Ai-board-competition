@@ -87,6 +87,25 @@ public final class GuideTopics {
         };
     }
 
+    public static String stylePrefix(String id) {
+        if (id == null || id.isBlank()) return "";
+        return switch (id) {
+            case "eight-immortals" -> "中国传统神话《八仙过海》工笔重彩国风风格，八位中国古代神仙（汉钟离、张果老、韩湘子、铁拐李、吕洞宾、何仙姑、蓝采和、曹国舅）与东海翻滚浪花，16:9 横幅，无字幕无水印。";
+            case "qi-jiguang" -> "中国明代历史题材《戚继光·蓬莱练兵》工笔写实国风风格，山东蓬莱水城海岸校场与明军水师，电影光影，16:9 横幅，无字幕无水印。";
+            case "su-shi" -> "中国宋代诗意题材《苏轼·登州海市》青绿山水与工笔淡彩国风风格，登州蓬莱阁临海高台与海市云雾，诗意留白，16:9 横幅，无字幕无水印。";
+            default -> "";
+        };
+    }
+
+    public static String shotVisualPrompt(String topicId, String shotVisual) {
+        String visual = shotVisual == null ? "" : shotVisual.trim();
+        String prefix = stylePrefix(topicId);
+        if (prefix.isBlank()) return visual;
+        if (visual.isBlank()) return prefix;
+        if (visual.startsWith(prefix)) return visual;
+        return prefix + "画面内容：" + visual;
+    }
+
     public static String partialInstruction() {
         return "保持题材性质说明，只调整这一镜的画面节奏，不新增事实、来源或角色。";
     }

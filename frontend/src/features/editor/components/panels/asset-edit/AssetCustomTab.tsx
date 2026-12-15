@@ -11,6 +11,7 @@ import { uploadReferenceImage } from '../generation-helpers'
 import { GenerationSettings } from '../GenerationSettings'
 import { mediaUnavailableMessage } from '../panel-target'
 import { usePanelTarget } from '../usePanelTarget'
+import { useProjectStore } from '../../../project-store'
 import { defaultNotifier } from './notifier'
 import type { EditableAssetType } from './types'
 import { assetTypeLabel } from './useAssetDescriptionParser'
@@ -55,6 +56,7 @@ export function AssetCustomTab({
   referenceImageUrl,
 }: AssetCustomTabProps) {
   const target = usePanelTarget(`reference-${assetType}`, projectId ?? 'none')
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
   const unavailableMessage = mediaUnavailableMessage(modelsLoading, models)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isUploadingReference, setIsUploadingReference] = useState(false)
@@ -111,6 +113,11 @@ export function AssetCustomTab({
           {unavailableMessage}
         </p>
       ) : null}
+      {isGuided ? (
+        <p className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-700">
+          引导演示：使用已准备好的画面描述
+        </p>
+      ) : null}
       <div className="asset-description-row">
         <div className="shrink-0">
           <input
@@ -137,8 +144,8 @@ export function AssetCustomTab({
             </div>
           ) : (
             <button
-              className="flex size-28 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-slate-300 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60"
-              disabled={isUploadingReference}
+              className="flex size-28 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={isUploadingReference || isGuided}
               type="button"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -170,13 +177,16 @@ export function AssetCustomTab({
 
           <TextArea
             className="w-full"
-            disabled={isParsing}
+            disabled={isParsing || isGuided}
             placeholder={`填写用于AI生图的${assetTypeLabel(assetType)}描述`}
+            readOnly={isGuided}
             resize={false}
             rows={8}
             style={{ minHeight: 178 }}
             value={aiDescription}
-            onChange={(event) => onAiDescriptionChange(event.target.value)}
+            onChange={(event) => {
+              if (!isGuided) onAiDescriptionChange(event.target.value)
+            }}
           />
 
           {parseError ? (

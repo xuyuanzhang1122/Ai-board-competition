@@ -2,11 +2,9 @@ package com.ym.ai_story_studio_server.provider;
 
 import com.ym.ai_story_studio_server.common.ResultCode;
 import com.ym.ai_story_studio_server.exception.BusinessException;
-import org.springframework.stereotype.Component;
 import java.util.List;
 
-/** No HTTP client, credentials, fallback or enable switch. Replace only after official integration verification. */
-@Component
+/** Retained for unit tests covering unavailable-media failure paths; replaced by AgnesZhipuMediaProvider. */
 public class UnavailableMediaProvider implements ImageGenerationProvider, VideoGenerationProvider {
     private BusinessException unavailable() {
         return new BusinessException(ResultCode.CONFIG_ERROR,

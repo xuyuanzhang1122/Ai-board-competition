@@ -49,25 +49,63 @@ public final class ZhipuMediaClient implements GuideMediaProvider {
     @Override public String videoModel() { return VIDEO_MODEL; }
     @Override public boolean configured() { return !apiKey.isBlank(); }
 
+    public static String mapImageSize(String aspectRatio) {
+        if (aspectRatio == null || aspectRatio.isBlank()) return "1440x720";
+        return switch (aspectRatio.trim()) {
+            case "1:1" -> "1024x1024";
+            case "9:16", "1:2", "2:3" -> "768x1344";
+            case "3:4" -> "864x1152";
+            case "4:3" -> "1152x864";
+            default -> "1440x720";
+        };
+    }
+
+    public static String mapVideoSize(String aspectRatio) {
+        if (aspectRatio == null || aspectRatio.isBlank()) return "1280x720";
+        return switch (aspectRatio.trim()) {
+            case "9:16", "1:2", "2:3", "3:4" -> "720x1280";
+            case "1:1" -> "1024x1024";
+            default -> "1280x720";
+        };
+    }
+
     public String imageRequest(String prompt) {
-        return write(Map.of("model", IMAGE_MODEL, "prompt", clip(prompt, 1000), "size", "1440x720"));
+        return imageRequest(prompt, null);
+    }
+
+    public String imageRequest(String prompt, String aspectRatio) {
+        return write(Map.of("model", IMAGE_MODEL, "prompt", clip(prompt, 1000), "size", mapImageSize(aspectRatio)));
     }
 
     public String videoRequest(String prompt) {
-        return write(Map.of("model", VIDEO_MODEL, "prompt", clip(prompt, 500), "size", "1280x720", "fps", 30));
+        return videoRequest(prompt, null);
     }
 
+    public String videoRequest(String prompt, String aspectRatio) {
+        return write(Map.of("model", VIDEO_MODEL, "prompt", clip(prompt, 500), "size", mapVideoSize(aspectRatio), "fps", 30));
+    }
+
+    @Override
     public String generateImage(String prompt) {
+        return generateImage(prompt, null);
+    }
+
+    public String generateImage(String prompt, String aspectRatio) {
         requireKey();
-        String body = imageRequest(prompt);
+        String body = imageRequest(prompt, aspectRatio);
         return url(read(transport.post("/images/generations", body, apiKey)).path("data").path(0).path("url").asText(""));
     }
 
+    @Override
     public String submitVideo(String prompt) {
+        return submitVideo(prompt, null);
+    }
+
+    public String submitVideo(String prompt, String aspectRatio) {
         requireKey();
-        JsonNode node = read(transport.post("/videos/generations", videoRequest(prompt), apiKey));
+        JsonNode node = read(transport.post("/videos/generations", videoRequest(prompt, aspectRatio), apiKey));
         String id = node.path("id").asText("");
-        if (id.isBlank()) throw new IllegalStateException("智谱没有返回视频任务编号");
+        if (id.isBlank()) throw new MediaProviderException(DISPLAY_NAME, 0, false, "智谱没有返回视频任务编号");
         return id;
     }
 

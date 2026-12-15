@@ -2,6 +2,7 @@ package com.ym.ai_story_studio_server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ym.ai_story_studio_server.common.ResultCode;
+import com.ym.ai_story_studio_server.config.StorageProperties;
 import com.ym.ai_story_studio_server.dto.export.ExportRequest;
 import com.ym.ai_story_studio_server.entity.*;
 import com.ym.ai_story_studio_server.exception.BusinessException;
@@ -49,6 +50,7 @@ public class ExportServiceImpl implements ExportService {
     private final CharacterLibraryMapper characterLibraryMapper;
     private final SceneLibraryMapper sceneLibraryMapper;
     private final JobMapper jobMapper;
+    private final StorageProperties storageProperties;
 
     /**
      * 临时文件存储路径
@@ -552,6 +554,18 @@ public class ExportServiceImpl implements ExportService {
     private void downloadAndAddToZip(String fileUrl, String zipEntryName, ZipOutputStream zos) throws Exception {
         log.debug("下载文件到ZIP: url={}, entry={}", fileUrl, zipEntryName);
 
+        Path localFile = resolveLocalStorageFile(fileUrl);
+        if (localFile != null) {
+            if (!Files.exists(localFile) || !Files.isRegularFile(localFile)) {
+                log.warn("本地媒体文件不存在，跳过导出: path={}", localFile);
+                return;
+            }
+            try (InputStream inputStream = Files.newInputStream(localFile)) {
+                writeStreamToZip(inputStream, zipEntryName, zos);
+            }
+            return;
+        }
+
         URL url = new URL(fileUrl);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod("GET");
@@ -559,19 +573,58 @@ public class ExportServiceImpl implements ExportService {
         connection.setReadTimeout(30000);
 
         try (InputStream inputStream = connection.getInputStream()) {
-            ZipEntry zipEntry = new ZipEntry(zipEntryName);
-            zos.putNextEntry(zipEntry);
-
-            byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = inputStream.read(buffer)) != -1) {
-                zos.write(buffer, 0, bytesRead);
-            }
-
-            zos.closeEntry();
+            writeStreamToZip(inputStream, zipEntryName, zos);
         } finally {
             connection.disconnect();
         }
+    }
+
+    private void writeStreamToZip(InputStream inputStream, String zipEntryName, ZipOutputStream zos) throws IOException {
+        ZipEntry zipEntry = new ZipEntry(zipEntryName);
+        zos.putNextEntry(zipEntry);
+
+        byte[] buffer = new byte[8192];
+        int bytesRead;
+        while ((bytesRead = inputStream.read(buffer)) != -1) {
+            zos.write(buffer, 0, bytesRead);
+        }
+
+        zos.closeEntry();
+    }
+
+    private Path resolveLocalStorageFile(String fileUrl) {
+        if (fileUrl == null || fileUrl.isBlank()) return null;
+        String trimmed = fileUrl.trim();
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return null;
+        }
+        String prefix = (storageProperties != null && storageProperties.getLocal() != null
+                && storageProperties.getLocal().getUrlPrefix() != null
+                && !storageProperties.getLocal().getUrlPrefix().isBlank())
+                ? storageProperties.getLocal().getUrlPrefix().trim().replaceAll("/+$", "")
+                : "/uploads";
+        if (!prefix.startsWith("/")) prefix = "/" + prefix;
+
+        String relative = trimmed;
+        int queryIdx = relative.indexOf('?');
+        if (queryIdx >= 0) relative = relative.substring(0, queryIdx);
+        if (relative.startsWith(prefix + "/")) {
+            relative = relative.substring(prefix.length() + 1);
+        } else if (relative.startsWith("/")) {
+            relative = relative.substring(1);
+        }
+
+        String baseDir = (storageProperties != null && storageProperties.getLocal() != null
+                && storageProperties.getLocal().getBasePath() != null
+                && !storageProperties.getLocal().getBasePath().isBlank())
+                ? storageProperties.getLocal().getBasePath()
+                : "./uploads";
+        Path root = Paths.get(baseDir).toAbsolutePath().normalize();
+        Path resolved = root.resolve(relative).normalize();
+        if (!resolved.startsWith(root)) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "非法本地媒体路径");
+        }
+        return resolved;
     }
 
     /**
