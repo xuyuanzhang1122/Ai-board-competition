@@ -1,6 +1,7 @@
 package com.ym.ai_story_studio_server.conversation;
 
 import com.ym.ai_story_studio_server.conversation.ConversationStudio.Handled;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ public class GuideMediaService {
     private final ConversationStudio studio;
     private final ZhipuMediaClient zhipu;
 
+    @Autowired
     public GuideMediaService(JdbcTemplate db, ConversationStudio studio,
                              @Value("${ZHIPU_API_KEY:}") String apiKey) {
         this(db, studio, ZhipuMediaClient.live(apiKey));
