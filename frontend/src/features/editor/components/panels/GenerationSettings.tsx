@@ -11,7 +11,7 @@ export function GenerationSettings({
   pending: boolean
   summary: string
 }) {
-  const [anchor, setAnchor] = useState<{ bottom: number; left: number } | null>(null)
+  const [anchor, setAnchor] = useState<{ bottom: number; left: number; maxHeight: number; width: number } | null>(null)
   const detailsRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     if (!anchor) return
@@ -44,10 +44,18 @@ export function GenerationSettings({
             return
           }
           const rect = details.querySelector('summary')?.getBoundingClientRect()
+          const panel = details.closest('.editor-side-panel')?.getBoundingClientRect()
           if (!rect) return
-          const width = 296
-          const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))
-          setAnchor({ bottom: window.innerHeight - rect.top + 8, left })
+          const width = Math.max(220, Math.min((panel?.width ?? 320) - 24, 340))
+          const rightEdge = panel?.right ?? rect.right
+          const left = Math.max(12, rightEdge - width - 12)
+          const roomAbove = Math.max(160, rect.top - 16)
+          setAnchor({
+            bottom: window.innerHeight - rect.top + 8,
+            left,
+            maxHeight: roomAbove,
+            width,
+          })
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -64,7 +72,7 @@ export function GenerationSettings({
         </summary>
         <div
           className="generation-settings-popover"
-          style={anchor ? { position: 'fixed', bottom: anchor.bottom, left: anchor.left, width: 296, zIndex: 1200 } : undefined}
+          style={anchor ? { position: 'fixed', bottom: anchor.bottom, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, overflow: 'auto', zIndex: 30 } : undefined}
         >
           <h4>模型与参数设置</h4>
           {children}

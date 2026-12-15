@@ -435,17 +435,24 @@ body:has(.editor-workspace) .ant-modal .ant-btn-primary {
   color: #122321;
   border-color: transparent;
 }
-body:has(.editor-workspace) .ant-modal :is(textarea, .ant-input, .ant-input-number, .ant-input-number-input, .ant-select-selector, .ant-select-content) {
+body:has(.editor-workspace) :is(.ant-select, .ant-input, .ant-input-number, .ant-input-affix-wrapper, .ant-input-number-input) {
+  --ant-select-background-color: #17191c;
+  --ant-select-color: #e8edf3;
+  --ant-select-border-color: #454950;
+  --ant-select-affix-color: #d5dde6;
   background: #17191c !important;
   color: #e8edf3 !important;
   border-color: #454950 !important;
 }
-body:has(.editor-workspace) .ant-modal :is(.ant-select-selection-item, .ant-select-selection-placeholder, .ant-select-arrow) {
-  color: #e8edf3 !important;
-}
-body:has(.editor-workspace) .ant-modal .ant-select input {
+body:has(.editor-workspace) .ant-select input,
+body:has(.editor-workspace) .ant-input-number input {
   background: transparent !important;
   color: #e8edf3 !important;
+}
+body:has(.editor-workspace) .ant-modal :is(textarea, .ant-input, .ant-input-number, .ant-input-number-input, .ant-select) {
+  background: #17191c !important;
+  color: #e8edf3 !important;
+  border-color: #454950 !important;
 }
 body:has(.editor-workspace) .ant-modal :is(textarea, .ant-input)::placeholder {
   color: #8b95a3;
@@ -463,15 +470,17 @@ body:has(.editor-workspace) .batch-mode-choices .ant-btn {
   white-space: normal;
 }
 body:has(.editor-workspace) :is(.ant-select-dropdown, .ant-dropdown-menu) {
-  background: #292c32;
-  color: #e8edf3;
+  background: #20252d !important;
+  color: #e8edf3 !important;
   border: 1px solid #454950;
 }
-body:has(.editor-workspace) :is(.ant-select-item, .ant-dropdown-menu-item) {
-  color: #e8edf3;
+body:has(.editor-workspace) .ant-select-dropdown :is(.ant-select-item, .ant-select-item-option, .ant-select-item-option-content, .ant-dropdown-menu-item) {
+  color: #e8edf3 !important;
+  background: #20252d !important;
 }
-body:has(.editor-workspace) :is(.ant-select-item-option-active, .ant-select-item-option-selected) {
-  background: #343940;
+body:has(.editor-workspace) .ant-select-dropdown :is(.ant-select-item-option-active, .ant-select-item-option-selected) {
+  background: #343940 !important;
+  color: #e8edf3 !important;
 }
 body:has(.editor-workspace) .app-confirm {
   background: #07080acc;

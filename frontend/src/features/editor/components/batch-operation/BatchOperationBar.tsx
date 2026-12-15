@@ -191,10 +191,14 @@ export function BatchOperationBar() {
               <Select
                 className="w-full"
                 disabled={batch.state.submitting}
-                options={getModelAspectRatios(
-                  batch.state.type === 'image' ? 'IMAGE' : 'VIDEO',
-                  batch.state.type === 'image' ? shotImageModel : videoModel,
-                ).map((ratio) => ({ label: ratio, value: ratio }))}
+                options={(() => {
+                  const listed = getModelAspectRatios(
+                    batch.state.type === 'image' ? 'IMAGE' : 'VIDEO',
+                    batch.state.type === 'image' ? shotImageModel : videoModel,
+                  )
+                  const ratios = listed.length > 0 ? listed : [batch.state.aspectRatio]
+                  return ratios.map((ratio) => ({ label: ratio, value: ratio }))
+                })()}
                 value={batch.state.aspectRatio}
                 onChange={(value) => batch.setAspectRatio(String(value) as BatchAspectRatio)}
               />
