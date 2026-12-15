@@ -1,12 +1,12 @@
 package com.ym.ai_story_studio_server.dto.ai;
 
+import com.ym.ai_story_studio_server.validation.MediaReferenceUrl;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.hibernate.validator.constraints.URL;
 
 import java.util.Collections;
 import java.util.List;
@@ -22,9 +22,9 @@ public record ImageGenerateRequest(
         @Pattern(regexp = "1:1|16:9|9:16|21:9|4:3|3:4|3:2|2:3|\\d{3,5}x\\d{3,5}", message = "不支持的画幅比例")
         String aspectRatio,
 
-        List<@URL(message = "参考图URL格式不正确") String> referenceImageUrls,
+        List<@MediaReferenceUrl(message = "参考图URL格式不正确") String> referenceImageUrls,
 
-        @URL(message = "参考图URL格式不正确")
+        @MediaReferenceUrl(message = "参考图URL格式不正确")
         String referenceImageUrl,
 
         @NotNull(message = "项目ID不能为空")

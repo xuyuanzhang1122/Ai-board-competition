@@ -281,9 +281,9 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
       <div className="space-y-6 p-6">
         {unavailableMessage ? <p className="text-sm text-slate-500" role="status">{unavailableMessage}</p> : null}
         {isGuided ? (
-          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4" data-testid="guided-shot-prompt">
-            <p className="mb-1.5 text-xs font-medium text-sky-700">引导演示：使用已准备好的画面描述</p>
-            <p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">
+          <div className="guided-prompt-card" data-testid="guided-shot-prompt">
+            <p className="guided-prompt-label">引导演示：使用已准备好的画面描述</p>
+            <p className="guided-prompt-body">
               {shot?.scriptText || '暂无分镜描述'}
             </p>
           </div>

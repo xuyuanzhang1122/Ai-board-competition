@@ -3,6 +3,8 @@ package com.ym.ai_story_studio_server.workbench;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ym.ai_story_studio_server.common.ResultCode;
 import com.ym.ai_story_studio_server.exception.BusinessException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import java.util.*;
@@ -10,6 +12,7 @@ import java.util.*;
 /** All media instructions, variables, references and resolved parameters freeze before dispatch. */
 @Service
 public class MediaPromptSnapshots {
+    private static final Logger log = LoggerFactory.getLogger(MediaPromptSnapshots.class);
     public record Reference(String url,String label) {}
     public record Snapshot(int schemaVersion,String prompt,List<ManagedPromptRenderer.Rendered> templates,
                            Map<String,Object> parameters,List<Reference> references,String userPrompt) {
@@ -42,14 +45,16 @@ public class MediaPromptSnapshots {
             templates.add(usage);prompt=usage.rendered()+"\n"+prompt;
         }
         if(capability.equals("VIDEO") && styleCode!=null && !styleCode.isBlank()) {
-            String styleStage;
+            String styleStage=null;
             if(Set.of("3DGC","REALISTIC").contains(styleCode.toUpperCase(Locale.ROOT)))styleStage="MEDIA_STYLE_"+styleCode.toUpperCase(Locale.ROOT);
             else {
                 var ids=db.queryForList("SELECT id FROM style_presets WHERE code=?",Long.class,styleCode);
-                if(ids.isEmpty())throw new BusinessException(ResultCode.CONFIG_ERROR,"未知项目风格");
-                styleStage="STYLE_PRESET_"+ids.get(0);
+                if(ids.isEmpty())log.warn("未知项目风格 {}，跳过风格模板继续生成视频提示词",styleCode);
+                else styleStage="STYLE_PRESET_"+ids.get(0);
             }
-            var style=renderer.render(styleStage,Map.of(),"MEDIA");templates.add(style);prompt=style.rendered()+"\n"+prompt;
+            if(styleStage!=null) {
+                var style=renderer.render(styleStage,Map.of(),"MEDIA");templates.add(style);prompt=style.rendered()+"\n"+prompt;
+            }
         }
         return new Snapshot(1,prompt,templates,parameters,refs,userPrompt);
     }

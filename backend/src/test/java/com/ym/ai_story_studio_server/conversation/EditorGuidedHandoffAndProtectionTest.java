@@ -111,8 +111,9 @@ class EditorGuidedHandoffAndProtectionTest {
             Long projectId = studio.view(10L).projectId();
             assertThat(projectId).isNotNull();
 
-            // Verify guided flag, style-prefixed visual prompt, and preset scene thumbnail
+            // Verify guided flag, null style_code, style-prefixed visual prompt, and preset scene thumbnail
             assertThat(db.queryForObject("SELECT guided FROM projects WHERE id=?", Integer.class, projectId)).isEqualTo(1);
+            assertThat(db.queryForObject("SELECT style_code FROM projects WHERE id=?", String.class, projectId)).isNull();
             String shotScript = db.queryForObject("SELECT script_text FROM storyboard_shots WHERE project_id=?", String.class, projectId);
             assertThat(shotScript).contains("八仙过海").contains("工笔重彩").contains("八仙齐聚蓬莱海岸");
             var scene = db.queryForMap("SELECT display_name, thumbnail_url FROM project_scenes WHERE project_id=?", projectId);

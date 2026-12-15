@@ -238,6 +238,32 @@ class AgnesZhipuMediaProviderTest {
     }
 
     @Test
+    void createVideoHandlesRelativeLocalUploadReferencesWithoutFailing() {
+        AgnesMediaClient agnes = new AgnesMediaClient("fake-agnes-token", new AgnesMediaClient.Transport() {
+            @Override public String post(String path, String body, String key) {
+                return "{\"id\":\"agnes-vid-local-1\"}";
+            }
+            @Override public String get(String path, String key) { return "{}"; }
+        }, json);
+        ZhipuMediaClient zhipu = new ZhipuMediaClient("", null, json);
+        var provider = new AgnesZhipuMediaProvider(db, mock(StorageService.class), agnes, zhipu, null, clock);
+
+        VideoTaskResult created = provider.createVideo(
+                "八仙过海第一镜",
+                VerifiedMediaModels.AGNES_VIDEO,
+                "16:9",
+                5,
+                "854x480",
+                List.of("/uploads/assets/2026/12/15/shot.png", "/uploads/assets/2026/12/15/scene.png")
+        );
+        assertThat(created.status()).isEqualTo("pending");
+        assertThat(created.taskId()).startsWith("ev_");
+
+        VideoTaskResult submitted = provider.queryTaskStatus(created.taskId());
+        assertThat(submitted.status()).isEqualTo("processing");
+    }
+
+    @Test
     void rejectsUnknownMediaModel() {
         var provider = new AgnesZhipuMediaProvider(db, mock(StorageService.class),
                 AgnesMediaClient.live(""), ZhipuMediaClient.live(""), null, clock);

@@ -144,6 +144,7 @@ export interface AssetStatusVO {
   assetId: number | null
   currentVersionId: number | null
   currentUrl: string | null
+  errorMessage?: string | null
   status: 'NONE' | 'GENERATING' | 'READY' | 'FAILED'
   totalVersions: number
 }

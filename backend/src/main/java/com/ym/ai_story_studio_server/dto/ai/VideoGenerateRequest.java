@@ -1,12 +1,12 @@
 package com.ym.ai_story_studio_server.dto.ai;
 
+import com.ym.ai_story_studio_server.validation.MediaReferenceUrl;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.hibernate.validator.constraints.URL;
 
 import java.util.Collections;
 import java.util.List;
@@ -30,7 +30,7 @@ public record VideoGenerateRequest(
         )
         String size,
 
-        @URL(message = "参考图URL格式不正确")
+        @MediaReferenceUrl(message = "参考图URL格式不正确")
         String referenceImageUrl,
 
         @NotNull(message = "项目ID不能为空")
@@ -39,7 +39,7 @@ public record VideoGenerateRequest(
         @Size(max = 100, message = "模型编码不能超过100个字符")
         String model,
 
-        List<@URL(message = "参考图URL格式不正确") String> referenceImageUrls
+        List<@MediaReferenceUrl(message = "参考图URL格式不正确") String> referenceImageUrls
 ) {
     public VideoGenerateRequest(
             String prompt,

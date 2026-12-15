@@ -101,11 +101,11 @@ public class ShotServiceImpl implements ShotService {
         // 4. 生成中/失败状态从 jobs/job_items 落库状态读取（刷新页面也能恢复）
         Set<Long> generatingImageShotIds = findGeneratingShotImageIds(projectId, shotIds);
         Set<Long> generatingVideoShotIds = findVideoShotIds(projectId, shotIds, true);
-        Set<Long> failedVideoShotIds = findVideoShotIds(projectId, shotIds, false);
+        Map<Long, String> failedVideoErrors = findFailedVideoErrors(projectId, shotIds);
 
         // 5. 批量装配 VO（内部不再逐 shot/逐绑定访问数据库）
         List<ShotVO> voList = assembleShotVOs(
-                shots, bindingMap, generatingImageShotIds, generatingVideoShotIds, failedVideoShotIds);
+                shots, bindingMap, generatingImageShotIds, generatingVideoShotIds, failedVideoErrors);
 
         log.info("分镜列表: projectId={}, shots={}, bindings={}, 耗时={}ms",
                 projectId, shots.size(), bindings.size(), System.currentTimeMillis() - start);
@@ -980,7 +980,7 @@ public class ShotServiceImpl implements ShotService {
                                          Map<Long, List<ShotBinding>> bindingMap,
                                          Set<Long> generatingImageShotIds,
                                          Set<Long> generatingVideoShotIds,
-                                         Set<Long> failedVideoShotIds) {
+                                         Map<Long, String> failedVideoErrors) {
         List<ShotBinding> allBindings = bindingMap.values().stream()
                 .flatMap(List::stream)
                 .collect(Collectors.toList());
@@ -1102,7 +1102,8 @@ public class ShotServiceImpl implements ShotService {
             AssetStatusVO videoStatus = applyVideoState(
                     videoAsset.get(shot.getId()),
                     generatingVideoShotIds.contains(shot.getId()),
-                    failedVideoShotIds.contains(shot.getId()));
+                    failedVideoErrors.containsKey(shot.getId()),
+                    failedVideoErrors.get(shot.getId()));
 
             result.add(new ShotVO(
                     shot.getId(), shot.getShotNo(), shot.getScriptText(),
@@ -1146,14 +1147,14 @@ public class ShotServiceImpl implements ShotService {
         return base;
     }
 
-    private AssetStatusVO applyVideoState(AssetStatusVO status, boolean generating, boolean failed) {
+    private AssetStatusVO applyVideoState(AssetStatusVO status, boolean generating, boolean failed, String errorMessage) {
         AssetStatusVO base = status != null ? status : createEmptyAssetStatus();
         if (generating) {
             return new AssetStatusVO(base.assetId(), base.currentVersionId(), base.currentUrl(),
                     "GENERATING", base.totalVersions());
         }
         if (base.currentVersionId() == null && failed) {
-            return new AssetStatusVO(null, null, null, "FAILED", 0);
+            return new AssetStatusVO(null, null, null, "FAILED", 0, errorMessage);
         }
         return base;
     }
@@ -1234,6 +1235,53 @@ public class ShotServiceImpl implements ShotService {
                 .map(JobItem::getTargetId)
                 .filter(shotIds::contains)
                 .collect(Collectors.toSet());
+    }
+
+    /** Resolve latest failed video error message per shot so the editor shows the real reason. */
+    private Map<Long, String> findFailedVideoErrors(Long projectId, List<Long> shotIds) {
+        if (shotIds == null || shotIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<Job> jobs = jobMapper.selectList(
+                new LambdaQueryWrapper<Job>()
+                        .eq(Job::getProjectId, projectId)
+                        .in(Job::getJobType, Arrays.asList("BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO"))
+                        .in(Job::getStatus, Arrays.asList("FAILED", "SUCCEEDED"))
+        );
+        if (jobs.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, String> jobErrorById = new java.util.HashMap<>();
+        List<Long> jobIds = new ArrayList<>(jobs.size());
+        for (Job job : jobs) {
+            jobIds.add(job.getId());
+            if (job.getErrorMessage() != null && !job.getErrorMessage().isBlank()) {
+                jobErrorById.put(job.getId(), job.getErrorMessage());
+            }
+        }
+
+        List<JobItem> failedItems = jobItemMapper.selectList(
+                new LambdaQueryWrapper<JobItem>()
+                        .in(JobItem::getJobId, jobIds)
+                        .eq(JobItem::getTargetType, "SHOT")
+                        .eq(JobItem::getStatus, "FAILED")
+                        .orderByDesc(JobItem::getId)
+        );
+
+        Map<Long, String> errors = new java.util.HashMap<>();
+        for (JobItem item : failedItems) {
+            Long targetId = item.getTargetId();
+            if (targetId == null || !shotIds.contains(targetId) || errors.containsKey(targetId)) {
+                continue;
+            }
+            String reason = (item.getErrorMessage() != null && !item.getErrorMessage().isBlank())
+                    ? item.getErrorMessage()
+                    : jobErrorById.get(item.getJobId());
+            errors.put(targetId, reason);
+        }
+        return errors;
     }
 
     /**

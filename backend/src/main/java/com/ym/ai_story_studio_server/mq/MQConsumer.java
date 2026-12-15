@@ -98,7 +98,8 @@ public class MQConsumer {
      */
     @RabbitListener(
             queues = MQConstant.QUEUE_BATCH_SHOT_IMAGE,
-            concurrency = "${rabbit.workers.image-submit:3}"
+            concurrency = "${rabbit.workers.image-submit:3}",
+            ackMode = "MANUAL"
     )
     public void handleBatchShotImage(BatchTaskMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
@@ -150,7 +151,8 @@ public class MQConsumer {
      */
     @RabbitListener(
             queues = MQConstant.QUEUE_SINGLE_SHOT_IMAGE,
-            concurrency = "${rabbit.workers.image-submit:3}"
+            concurrency = "${rabbit.workers.image-submit:3}",
+            ackMode = "MANUAL"
     )
     public void handleSingleShotImage(SingleShotImageMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
@@ -193,7 +195,7 @@ public class MQConsumer {
     /**
      * 消费批量生成视频任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_BATCH_VIDEO)
+    @RabbitListener(queues = MQConstant.QUEUE_BATCH_VIDEO, ackMode = "MANUAL")
     public void handleBatchVideo(BatchTaskMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
@@ -217,7 +219,7 @@ public class MQConsumer {
     /**
      * 消费批量生成角色画像任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_BATCH_CHARACTER_IMAGE)
+    @RabbitListener(queues = MQConstant.QUEUE_BATCH_CHARACTER_IMAGE, ackMode = "MANUAL")
     public void handleBatchCharacterImage(BatchTaskMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
@@ -241,7 +243,7 @@ public class MQConsumer {
     /**
      * 消费批量生成场景画像任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_BATCH_SCENE_IMAGE)
+    @RabbitListener(queues = MQConstant.QUEUE_BATCH_SCENE_IMAGE, ackMode = "MANUAL")
     public void handleBatchSceneImage(BatchTaskMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
@@ -265,7 +267,7 @@ public class MQConsumer {
     /**
      * 消费批量生成道具画像任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_BATCH_PROP_IMAGE)
+    @RabbitListener(queues = MQConstant.QUEUE_BATCH_PROP_IMAGE, ackMode = "MANUAL")
     public void handleBatchPropImage(BatchTaskMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
@@ -289,7 +291,7 @@ public class MQConsumer {
     /**
      * 消费单个分镜视频生成任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_SINGLE_SHOT_VIDEO)
+    @RabbitListener(queues = MQConstant.QUEUE_SINGLE_SHOT_VIDEO, ackMode = "MANUAL")
     public void handleSingleShotVideo(SingleShotVideoMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
@@ -320,7 +322,7 @@ public class MQConsumer {
     /**
      * 消费文本解析任务
      */
-    @RabbitListener(queues = MQConstant.QUEUE_TEXT_PARSING)
+    @RabbitListener(queues = MQConstant.QUEUE_TEXT_PARSING, ackMode = "MANUAL")
     public void handleTextParsing(TextParsingMessage msg, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
 

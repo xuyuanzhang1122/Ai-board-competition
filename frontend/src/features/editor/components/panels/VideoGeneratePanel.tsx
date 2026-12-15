@@ -34,11 +34,13 @@ import {
 
 export interface VideoHistoryItem {
   duration: VideoDuration
+  errorMessage?: string
   expiresAt: number
   id: number
   prompt: string
   resultUrl: string
   size: VideoSize
+  status?: 'FAILED' | 'PENDING' | 'SUCCEEDED'
   thumbnailUrl: string
   timestamp: string
 }
@@ -62,6 +64,7 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   const [duration, setDuration] = usePanelDraft<VideoDuration>(target.key, 'duration', () => getVideoDurations(configuredModel)[0] || 5)
   const [history, setHistory] = useState<VideoHistoryItem[]>([])
   const [isGenerating, setIsGenerating] = useState(false)
+  const [lastError, setLastError] = useState<string | null>(null)
   const [previewItem, setPreviewItem] = useState<VideoHistoryItem | null>(null)
   const [progress, setProgress] = useState(0)
   const [size, setSize] = usePanelDraft<VideoSize>(target.key, 'size', () => getVideoResolutions(configuredModel)[0] || '854x480')
@@ -93,6 +96,7 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   useEffect(() => {
     const loaded = loadExpiringHistory<VideoHistoryItem>(storageKey)
     setHistory(loaded)
+    setLastError(null)
     setPreviewItem(null)
     abortRef.current?.abort()
     abortRef.current = new AbortController()
@@ -124,8 +128,10 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
     abortRef.current?.abort()
     abortRef.current = new AbortController()
     setIsGenerating(true)
+    setLastError(null)
     setProgress(0)
 
+    let pending: VideoHistoryItem | null = null
     try {
       const request = buildVideoGenerationRequest(shot, {
         duration,
@@ -137,17 +143,18 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
       if (!response.jobId) throw new Error('视频生成任务缺少 jobId')
       registerGenerationJob(response.jobId, 'video', [shot.id])
 
-      const pending: VideoHistoryItem = {
+      pending = {
         duration,
         expiresAt: Date.now() + PANEL_HISTORY_TTL_MS,
         id: response.jobId,
         prompt: request.prompt,
         resultUrl: '',
         size,
+        status: 'PENDING',
         thumbnailUrl: getVideoFallbackThumbnail(shot),
         timestamp: new Date().toLocaleString('zh-CN'),
       }
-      commitHistory([pending, ...history.filter((item) => item.id !== pending.id)])
+      commitHistory([pending, ...history.filter((item) => item.id !== pending!.id)])
       setPreviewItem(pending)
       defaultNotifier.info(`视频任务 #${response.jobId} 已提交`)
 
@@ -159,7 +166,7 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
       if (!target.current() || !job) return
       if (!job.resultUrl) throw new Error('视频已生成，但任务未返回播放地址')
 
-      const completed = { ...pending, resultUrl: job.resultUrl }
+      const completed: VideoHistoryItem = { ...pending, errorMessage: undefined, resultUrl: job.resultUrl, status: 'SUCCEEDED' }
       const nextHistory = [completed, ...history.filter((item) => item.id !== completed.id)]
       commitHistory(nextHistory)
       setPreviewItem(completed)
@@ -169,7 +176,14 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
       defaultNotifier.success('视频生成完成')
     } catch (error) {
       if (!target.current()) return
-      defaultNotifier.error(error instanceof Error ? error.message : '视频生成失败')
+      const message = error instanceof Error && error.message ? error.message : '视频生成失败'
+      setLastError(message)
+      if (pending) {
+        const failed: VideoHistoryItem = { ...pending, errorMessage: message, status: 'FAILED' }
+        commitHistory([failed, ...history.filter((item) => item.id !== failed.id)])
+        setPreviewItem(failed)
+      }
+      defaultNotifier.error(message)
     } finally {
       if (target.current()) setIsGenerating(false)
     }
@@ -178,7 +192,11 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   const applyHistoryVideo = async (record: VideoHistoryItem) => {
     setPreviewItem(record)
     if (!record.resultUrl) {
-      defaultNotifier.info('该任务仍在生成，稍后重新打开面板会自动补全地址')
+      if (record.status === 'FAILED') {
+        defaultNotifier.error(record.errorMessage || '该视频任务生成失败')
+      } else {
+        defaultNotifier.info('该任务仍在生成，稍后重新打开面板会自动补全地址')
+      }
       return
     }
     if (!shot?.video.assetId) return
@@ -209,6 +227,10 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   }
 
   const previewThumbnail = previewItem?.thumbnailUrl || getVideoFallbackThumbnail(shot)
+  const displayError =
+    lastError ||
+    (previewItem?.status === 'FAILED' ? previewItem.errorMessage || '视频生成失败' : null) ||
+    (shot?.video.status === 'FAILED' ? shot.video.errorMessage || null : null)
 
   return (
     <section className="media-panel bg-white">
@@ -227,9 +249,9 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
       <div className="space-y-6 p-6">
         {unavailableMessage ? <p className="text-sm text-slate-500" role="status">{unavailableMessage}</p> : null}
         {isGuided ? (
-          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4" data-testid="guided-video-prompt">
-            <p className="mb-1.5 text-xs font-medium text-sky-700">引导演示：使用已准备好的画面描述</p>
-            <p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">
+          <div className="guided-prompt-card" data-testid="guided-video-prompt">
+            <p className="guided-prompt-label">引导演示：使用已准备好的画面描述</p>
+            <p className="guided-prompt-body">
               {shot?.scriptText || '暂无分镜描述'}
             </p>
           </div>
@@ -362,6 +384,15 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
         {sceneAssetError ? (
           <p className="text-center text-xs text-rose-500">{sceneAssetError}</p>
         ) : null}
+        {displayError ? (
+          <p
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-600"
+            data-testid="video-generate-error"
+            role="alert"
+          >
+            {displayError}
+          </p>
+        ) : null}
 
         <div className="border-t border-slate-200 pt-5">
           <h4 className="mb-3 text-sm font-medium text-slate-700">生成历史</h4>
@@ -381,9 +412,14 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
                       <Play className="size-5 text-white opacity-0 transition-opacity group-hover:opacity-100" />
                     </span>
                   </button>
-                  <div className="flex items-center justify-between px-2 py-1 text-[10px] text-slate-500">
+                  <div
+                    className="flex items-center justify-between px-2 py-1 text-[10px] text-slate-500"
+                    title={record.errorMessage}
+                  >
                     <span>{record.duration}s</span>
-                    <span>{record.resultUrl ? '已完成' : '生成中'}</span>
+                    <span className={record.status === 'FAILED' ? 'text-rose-500' : undefined}>
+                      {record.resultUrl ? '已完成' : record.status === 'FAILED' ? '生成失败' : '生成中'}
+                    </span>
                   </div>
                   <button
                     aria-label="删除视频历史"

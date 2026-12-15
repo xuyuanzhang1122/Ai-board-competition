@@ -33,11 +33,11 @@ public class StoryboardProjectWriter {
         long project;
         if (isGuided) {
             project = JdbcIds.insert(db,
-                    "INSERT INTO projects(user_id,name,aspect_ratio,style_code,raw_text,status,model_config_json,guided) VALUES(?,?,?,'cinematic',?,'READY',?,1)",
+                    "INSERT INTO projects(user_id,name,aspect_ratio,style_code,raw_text,status,model_config_json,guided) VALUES(?,?,?,NULL,?,'READY',?,1)",
                     user, body.storyboard().title(), body.brief().aspectRatio(), body.script(), encode(modelConfig));
         } else {
             project = JdbcIds.insert(db,
-                    "INSERT INTO projects(user_id,name,aspect_ratio,style_code,raw_text,status,model_config_json) VALUES(?,?,?,'cinematic',?,'READY',?)",
+                    "INSERT INTO projects(user_id,name,aspect_ratio,style_code,raw_text,status,model_config_json) VALUES(?,?,?,NULL,?,'READY',?)",
                     user, body.storyboard().title(), body.brief().aspectRatio(), body.script(), encode(modelConfig));
         }
 

@@ -848,6 +848,8 @@ export const createEditorStore = (
         const finished: ActiveGenerationJob[] = []
         const unsuccessful: ActiveGenerationJob[] = []
         const failedMessages: string[] = []
+        const failedImageErrors = new Map<number, string>()
+        const failedVideoErrors = new Map<number, string>()
 
         // Poll the cheap single-row job-status endpoint per job. A transient
         // network error keeps the job in the active set so we retry next tick;
@@ -860,7 +862,14 @@ export const createEditorStore = (
               finished.push(job)
               if (status.status === 'FAILED' || status.status === 'CANCELED') {
                 unsuccessful.push(job)
-                failedMessages.push(status.errorMessage || `任务 ${job.jobId} 生成失败`)
+                const reason = status.errorMessage || `任务 ${job.jobId} 生成失败`
+                failedMessages.push(reason)
+                if (status.errorMessage) {
+                  const targetMap = job.kind === 'video' ? failedVideoErrors : job.kind === 'shot-image' ? failedImageErrors : null
+                  if (targetMap) {
+                    for (const targetId of job.targetIds) targetMap.set(targetId, status.errorMessage)
+                  }
+                }
               }
             } else {
               stillActive.push(job)
@@ -887,10 +896,10 @@ export const createEditorStore = (
           shots = shots.map((shot) => ({
             ...shot,
             ...(failedImages.has(shot.id)
-              ? { shotImage: { ...shot.shotImage, status: 'FAILED' as const } }
+              ? { shotImage: { ...shot.shotImage, errorMessage: failedImageErrors.get(shot.id) ?? shot.shotImage.errorMessage, status: 'FAILED' as const } }
               : {}),
             ...(failedVideos.has(shot.id)
-              ? { video: { ...shot.video, status: 'FAILED' as const } }
+              ? { video: { ...shot.video, errorMessage: failedVideoErrors.get(shot.id) ?? shot.video.errorMessage, status: 'FAILED' as const } }
               : {}),
           }))
         }
@@ -961,10 +970,10 @@ export const createEditorStore = (
               return {
                 ...shot,
                 ...(imageFailed
-                  ? { shotImage: { ...shot.shotImage, status: 'FAILED' as const } }
+                  ? { shotImage: { ...shot.shotImage, errorMessage: failedImageErrors.get(shot.id) ?? shot.shotImage.errorMessage, status: 'FAILED' as const } }
                   : {}),
                 ...(videoFailed
-                  ? { video: { ...shot.video, status: 'FAILED' as const } }
+                  ? { video: { ...shot.video, errorMessage: failedVideoErrors.get(shot.id) ?? shot.video.errorMessage, status: 'FAILED' as const } }
                   : {}),
               }
             }),

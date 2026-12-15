@@ -1,6 +1,6 @@
 import { Button, Modal } from '@lobehub/ui'
 import { ChevronLeft, ChevronRight, Film, Pause, Play } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { StoryboardShotVO } from '@/shared/types/api'
 
@@ -26,9 +26,24 @@ export function PreviewPlayerModal({
   const playlist = useMemo(() => buildPreviewPlaylist(shots), [shots])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [autoplay, setAutoplay] = useState(true)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
 
   const safeIndex = playlist.length === 0 ? 0 : Math.min(currentIndex, playlist.length - 1)
   const currentSlide = playlist[safeIndex] ?? null
+
+  useEffect(() => {
+    if (!open || !currentSlide || currentSlide.mediaType !== 'video') return
+    const videoEl = videoRef.current
+    if (!videoEl) return
+    if (autoplay) {
+      const playPromise = videoEl.play?.()
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {})
+      }
+    } else {
+      videoEl.pause?.()
+    }
+  }, [autoplay, currentSlide, open])
 
   useEffect(() => {
     if (!open) return
@@ -82,6 +97,10 @@ export function PreviewPlayerModal({
                 className="size-full object-contain"
                 controls
                 key={`video-${currentSlide.shotId}-${currentSlide.mediaUrl}`}
+                playsInline
+                poster={currentSlide.posterUrl ?? undefined}
+                preload="metadata"
+                ref={videoRef}
                 src={currentSlide.mediaUrl}
                 onEnded={handleVideoEnded}
               />

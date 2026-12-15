@@ -69,10 +69,12 @@ export function AssetCell({
     else if (intent === 'generate') onGenerate?.()
   }
 
+  const failureReason = asset.status === 'FAILED' && asset.errorMessage ? asset.errorMessage : null
+
   return (
     <div
       className={`group relative h-20 w-full shrink-0 overflow-hidden rounded-lg border bg-white transition hover:bg-slate-50 ${presentation.borderClass}`}
-      title={`${presentation.label} · ${asset.totalVersions} 个版本`}
+      title={failureReason ? `${presentation.label}：${failureReason}` : `${presentation.label} · ${asset.totalVersions} 个版本`}
     >
       <button
         aria-label={`${label}：${presentation.label}`}
@@ -105,6 +107,11 @@ export function AssetCell({
         {asset.status !== 'READY' ? (
           <span className={`text-[11px] font-medium ${presentation.textClass}`}>
             {presentation.label}
+          </span>
+        ) : null}
+        {failureReason ? (
+          <span className="max-w-full truncate px-1.5 text-[10px] text-rose-500">
+            {failureReason}
           </span>
         ) : null}
       </button>

@@ -7,12 +7,19 @@ export interface PreviewSlide {
   isPreset: boolean
   mediaType: PreviewMediaType
   mediaUrl: string | null
+  posterUrl?: string | null
   scriptText: string
   shotId: number
   shotNo: number
 }
 
 export const DEFAULT_IMAGE_SLIDE_DURATION_MS = 3000
+
+const normalizeMediaUrl = (url: string | null | undefined): string | null => {
+  if (!url) return null
+  const trimmed = url.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
 
 const isPresetUrlOrLabel = (url: string | null | undefined, label?: string | null): boolean => {
   if (!url) return false
@@ -25,34 +32,39 @@ export function buildPreviewPlaylist(shots: StoryboardShotVO[]): PreviewSlide[] 
   return [...shots]
     .sort((left, right) => left.shotNo - right.shotNo || left.id - right.id)
     .map((shot) => {
-      if (shot.video.currentUrl) {
+      const videoUrl = normalizeMediaUrl(shot.video.currentUrl)
+      const shotImageUrl = normalizeMediaUrl(shot.shotImage.currentUrl)
+      const sceneImageUrl = normalizeMediaUrl(shot.scene?.thumbnailUrl)
+
+      if (videoUrl) {
         return {
           imageDurationMs: DEFAULT_IMAGE_SLIDE_DURATION_MS,
-          isPreset: isPresetUrlOrLabel(shot.video.currentUrl),
+          isPreset: isPresetUrlOrLabel(videoUrl),
           mediaType: 'video',
-          mediaUrl: shot.video.currentUrl,
+          mediaUrl: videoUrl,
+          posterUrl: shotImageUrl ?? sceneImageUrl,
           scriptText: shot.scriptText,
           shotId: shot.id,
           shotNo: shot.shotNo,
         }
       }
-      if (shot.shotImage.currentUrl) {
+      if (shotImageUrl) {
         return {
           imageDurationMs: DEFAULT_IMAGE_SLIDE_DURATION_MS,
-          isPreset: isPresetUrlOrLabel(shot.shotImage.currentUrl),
+          isPreset: isPresetUrlOrLabel(shotImageUrl),
           mediaType: 'image',
-          mediaUrl: shot.shotImage.currentUrl,
+          mediaUrl: shotImageUrl,
           scriptText: shot.scriptText,
           shotId: shot.id,
           shotNo: shot.shotNo,
         }
       }
-      if (shot.scene?.thumbnailUrl) {
+      if (sceneImageUrl) {
         return {
           imageDurationMs: DEFAULT_IMAGE_SLIDE_DURATION_MS,
-          isPreset: isPresetUrlOrLabel(shot.scene.thumbnailUrl, shot.scene.sceneName),
+          isPreset: isPresetUrlOrLabel(sceneImageUrl, shot.scene?.sceneName),
           mediaType: 'image',
-          mediaUrl: shot.scene.thumbnailUrl,
+          mediaUrl: sceneImageUrl,
           scriptText: shot.scriptText,
           shotId: shot.id,
           shotNo: shot.shotNo,

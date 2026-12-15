@@ -100,6 +100,8 @@ describe('guided protection inside editor generate panels', () => {
     })
 
     const imagePromptBox = container.querySelector('[data-testid="guided-shot-prompt"]')
+    expect(imagePromptBox?.className).toContain('guided-prompt-card')
+    expect(imagePromptBox?.className).not.toContain('bg-sky-50')
     expect(imagePromptBox?.textContent).toContain('引导演示：使用已准备好的画面描述')
     expect(imagePromptBox?.textContent).toContain('工笔重彩国风：八仙齐聚蓬莱海岸')
     const buttons = Array.from(container.querySelectorAll('button'))
@@ -117,7 +119,63 @@ describe('guided protection inside editor generate panels', () => {
     })
 
     const videoPromptBox = container.querySelector('[data-testid="guided-video-prompt"]')
+    expect(videoPromptBox?.className).toContain('guided-prompt-card')
+    expect(videoPromptBox?.className).not.toContain('bg-sky-50')
     expect(videoPromptBox?.textContent).toContain('引导演示：使用已准备好的画面描述')
     expect(videoPromptBox?.textContent).toContain('工笔重彩国风：八仙齐聚蓬莱海岸')
+  })
+
+  it('displays the real failure reason for a failed video shot in VideoGeneratePanel', () => {
+    useProjectStore.getState().setCurrentProject({
+      aspectRatio: '16:9',
+      createdAt: '2026-12-15T10:00:00',
+      eraSetting: null,
+      folderId: null,
+      guided: true,
+      id: 99,
+      name: '八仙过海',
+      styleCode: '',
+      updatedAt: '2026-12-15T10:00:00',
+    })
+    useEditorStore.setState({
+      projectId: 99,
+      shots: [
+        {
+          characters: [],
+          createdAt: '2026-12-15T10:00:00',
+          id: 502,
+          props: [],
+          scene: { bindingId: 1, sceneId: 10, sceneName: '蓬莱海岸', thumbnailUrl: '/uploads/preset.png' },
+          scriptText: '工笔重彩国风：八仙齐聚蓬莱海岸',
+          shotImage: { assetId: null, currentUrl: null, currentVersionId: null, status: 'NONE', totalVersions: 0 },
+          shotNo: 2,
+          updatedAt: '2026-12-15T10:00:00',
+          video: {
+            assetId: null,
+            currentUrl: null,
+            currentVersionId: null,
+            errorMessage: '上游视频接口返回 429 限流',
+            status: 'FAILED',
+            totalVersions: 0,
+          },
+        },
+      ],
+    })
+
+    const queryClient = new QueryClient()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <QueryClientProvider client={queryClient}>
+          <VideoGeneratePanel shotId={502} shotNo={2} onClose={() => {}} />
+        </QueryClientProvider>,
+      )
+    })
+
+    const errorAlert = container.querySelector('[data-testid="video-generate-error"]')
+    expect(errorAlert?.textContent).toContain('上游视频接口返回 429 限流')
   })
 })

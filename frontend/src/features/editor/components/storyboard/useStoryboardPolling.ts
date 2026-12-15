@@ -92,7 +92,8 @@ export function useStoryboardPolling(
       ] as const) {
         const key = shot.id * 10 + (suffix === '视频' ? 1 : 0)
         if (previousStatuses.current.get(key) === 'GENERATING' && asset.status === 'FAILED') {
-          notify.error(`分镜 ${shot.shotNo} 的${suffix}生成失败，可点击失败卡片重试`)
+          const detail = asset.errorMessage ? `：${asset.errorMessage}` : ''
+          notify.error(`分镜 ${shot.shotNo} 的${suffix}生成失败${detail}，可点击失败卡片重试`)
         }
         nextStatuses.set(key, asset.status)
       }

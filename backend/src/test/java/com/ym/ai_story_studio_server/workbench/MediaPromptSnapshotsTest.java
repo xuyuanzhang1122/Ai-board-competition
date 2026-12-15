@@ -97,4 +97,31 @@ class MediaPromptSnapshotsTest {
         assertThat(db.queryForObject("SELECT content FROM prompt_templates WHERE id=1",String.class)).isEqualTo("old system");
         assertThat(library.published(next.stage()).content()).isEqualTo("new system");
     }
+
+    @Test void skipsUnknownOrLegacyStyleCodeForShotVideoWhileKeepingKnownStyles() {
+        var unknown = media.render("SHOT_VIDEO", Map.of("scriptText", "八仙齐聚蓬莱海岸"), "cinematic",
+                Map.of("model", "stub", "aspectRatio", "16:9", "duration", 5),
+                List.of(new MediaPromptSnapshots.Reference("https://example.org/scene.png", "场景")), null);
+        assertThat(unknown.prompt()).contains("八仙齐聚蓬莱海岸", "场景");
+        assertThat(unknown.templates()).extracting(ManagedPromptRenderer.Rendered::stage)
+                .noneMatch(stage -> stage.startsWith("MEDIA_STYLE_") || stage.startsWith("STYLE_PRESET_"));
+
+        var preset = media.render("SHOT_VIDEO", Map.of("scriptText", "八仙齐聚蓬莱海岸"), "style",
+                Map.of("model", "stub", "aspectRatio", "16:9", "duration", 5), List.of(), null);
+        assertThat(preset.prompt()).contains("旧风格", "八仙齐聚蓬莱海岸");
+
+        db.execute("CREATE TABLE projects(id BIGINT,style_code VARCHAR(64))");
+        db.update("INSERT INTO projects VALUES(101,'cinematic'),(102,NULL)");
+        db.execute("CREATE TABLE storyboard_shots(id BIGINT,project_id BIGINT,script_text CLOB,deleted_at TIMESTAMP)");
+        db.update("INSERT INTO storyboard_shots VALUES(201,101,'旧风格镜头',NULL),(202,102,'空风格镜头',NULL)");
+        db.execute("CREATE TABLE asset_refs(project_id BIGINT,ref_type VARCHAR(32),ref_owner_id BIGINT,asset_version_id BIGINT)");
+        db.execute("CREATE TABLE asset_versions(id BIGINT,asset_id BIGINT,url VARCHAR(512),status VARCHAR(16),version_no INT)");
+
+        var refs = List.of(new MediaPromptSnapshots.Reference("https://example.org/scene.png", "蓬莱海岸"));
+        var legacyShot = media.forTarget(101L, 201L, "SHOT_VIDEO", Map.of("model", "stub"), null, refs);
+        assertThat(legacyShot.prompt()).contains("旧风格镜头", "蓬莱海岸");
+
+        var nullStyleShot = media.forTarget(102L, 202L, "SHOT_VIDEO", Map.of("model", "stub"), null, refs);
+        assertThat(nullStyleShot.prompt()).contains("空风格镜头", "蓬莱海岸");
+    }
 }

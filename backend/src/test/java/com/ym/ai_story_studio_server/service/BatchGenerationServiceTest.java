@@ -236,4 +236,57 @@ class BatchGenerationServiceTest {
             new com.ym.ai_story_studio_server.workbench.MediaPromptSnapshots.Reference("https://example.org/scene.png","海岸"));
     }
 
+    @Test
+    void generateVideosBatchAcceptsGuidedProjectWithLocalUploadsSceneAssets() {
+        Project guidedProject = new Project();
+        guidedProject.setId(7L);
+        guidedProject.setUserId(42L);
+        guidedProject.setGuided(1);
+        when(projectMapper.selectById(7L)).thenReturn(guidedProject);
+
+        var shot = new com.ym.ai_story_studio_server.entity.StoryboardShot();
+        shot.setId(10L);
+        shot.setProjectId(7L);
+        shot.setShotNo(1);
+        when(storyboardShotMapper.selectBatchIds(anyCollection())).thenReturn(List.of(shot));
+
+        var binding = new com.ym.ai_story_studio_server.entity.ShotBinding();
+        binding.setShotId(10L);
+        binding.setBindType("PSCENE");
+        binding.setBindId(21L);
+        when(shotBindingMapper.selectList(any())).thenReturn(List.of(binding));
+
+        ProjectScene localScene = scene(21L);
+        localScene.setThumbnailUrl("/uploads/assets/2026/12/15/scene_21.png");
+        when(projectSceneMapper.selectBatchIds(anyCollection())).thenReturn(List.of(localScene));
+
+        var snapshot = new com.ym.ai_story_studio_server.workbench.MediaPromptSnapshots.Snapshot(
+                1,
+                "工笔重彩国风：八仙齐聚蓬莱海岸",
+                List.of(),
+                java.util.Map.of("model", "agnes-video-2.5-flash", "aspectRatio", "16:9", "duration", 5),
+                List.of(new com.ym.ai_story_studio_server.workbench.MediaPromptSnapshots.Reference(
+                        "/uploads/assets/2026/12/15/scene_21.png", "PSCENE:蓬莱海岸")),
+                null
+        );
+        when(mediaPrompts.forTarget(
+                org.mockito.ArgumentMatchers.eq(7L),
+                org.mockito.ArgumentMatchers.eq(10L),
+                org.mockito.ArgumentMatchers.eq("SHOT_VIDEO"),
+                any(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull()
+        )).thenReturn(snapshot);
+
+        var response = service.generateVideosBatch(7L, new BatchGenerateRequest(
+                List.of(10L), "ALL", 1, "16:9", "agnes-video-2.5-flash", 5
+        ));
+
+        assertThat(response.jobId()).isEqualTo(501L);
+        assertJobItems("SHOT", 10L);
+        verify(mqProducer).sendBatchVideoTask(
+                501L, 42L, 7L, List.of(10L), "ALL", 1, "16:9", "agnes-video-2.5-flash", 5
+        );
+    }
+
 }
