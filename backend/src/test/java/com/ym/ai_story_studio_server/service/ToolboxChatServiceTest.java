@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ym.ai_story_studio_server.conversation.ChatRouteGuard;
 import com.ym.ai_story_studio_server.conversation.ConversationRouter;
 import com.ym.ai_story_studio_server.conversation.ConversationStudio;
+import com.ym.ai_story_studio_server.conversation.GuideConversation;
+import com.ym.ai_story_studio_server.conversation.GuideStep;
 import com.ym.ai_story_studio_server.conversation.MediaNoticeComposer;
 import com.ym.ai_story_studio_server.dto.toolbox.chat.ChatSendRequest;
 import com.ym.ai_story_studio_server.entity.Job;
@@ -21,7 +23,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ToolboxChatServiceTest {
-    JdbcTemplate db; AiTextService text; ConversationStudio studio; MediaNoticeComposer notices; ToolboxChatService chat;
+    JdbcTemplate db; AiTextService text; ConversationStudio studio; MediaNoticeComposer notices; GuideConversation guide; ToolboxChatService chat;
     @BeforeEach void setup() {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:chat"+System.nanoTime()+";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         db = new JdbcTemplate(ds);
@@ -31,6 +33,8 @@ class ToolboxChatServiceTest {
         text = mock(AiTextService.class);
         studio = mock(ConversationStudio.class);
         notices = mock(MediaNoticeComposer.class);
+        guide = mock(GuideConversation.class);
+        when(guide.enabled()).thenReturn(false);
         when(studio.accept(anyLong(), anyString(), anyString(), any())).thenReturn(Optional.empty());
         when(studio.view(anyLong())).thenReturn(new ConversationStudio.WorkspaceView("IDLE", null, null, null, "开始"));
         when(notices.compose(anyString(), anyString())).thenAnswer(invocation -> "出图尚未开放。" + invocation.getArgument(1));
@@ -41,7 +45,7 @@ class ToolboxChatServiceTest {
             var decision = ChatRouteGuard.apply(input.message(), input.attachmentNote(), ChatRouteGuard.unparsed());
             return new ConversationRouter.Route(decision.modality(), decision.stage(), decision.needsConfirmation(), null);
         };
-        chat = new ToolboxChatService(db, new TransactionTemplate(new DataSourceTransactionManager(ds)), text, new ObjectMapper(), router, studio, notices);
+        chat = new ToolboxChatService(db, new TransactionTemplate(new DataSourceTransactionManager(ds)), text, new ObjectMapper(), router, studio, notices, guide);
         UserContext.setUserId(1L);
     }
     @AfterEach void cleanup(){UserContext.clear();}
@@ -157,5 +161,24 @@ class ToolboxChatServiceTest {
     @Test void changedPayloadCannotReuseAcceptedRequestId(){
         long id=chat.createSession(null).id(); chat.send(id,request("request-1","你好"));
         assertThatThrownBy(()->chat.send(id,request("request-1","更改内容"))).isInstanceOf(BusinessException.class);
+    }
+    @Test void guidedModeRejectsFreeTextAndAttachments() {
+        when(guide.enabled()).thenReturn(true);
+        long id = chat.createSession(null).id();
+        assertThatThrownBy(() -> chat.send(id, request("free", "帮我写一段旁白"))).hasMessageContaining("演示模式");
+        assertThatThrownBy(() -> chat.send(id, request("file", "【文档：a.png】\n画一张"))).hasMessageContaining("演示模式");
+        assertThatThrownBy(() -> chat.send(id, request("neg", "不要确认方向 1"))).hasMessageContaining("演示模式");
+        verifyNoInteractions(text);
+    }
+    @Test void cancelingAFinishedStudioTurnDoesNotClearTheCurrentRun() {
+        long id = chat.createSession(null).id();
+        db.update("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,delivery) VALUES(?,'old','ASSISTANT','TEXT','已完成','deepseek-flash','SUCCEEDED','STUDIO')", id);
+        long finished = db.queryForObject("SELECT id FROM toolbox_chat_messages WHERE client_request_id='old'", Long.class);
+        chat.cancel(finished);
+        verify(studio, never()).onCanceled(anyLong());
+        db.update("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,delivery) VALUES(?,'live','ASSISTANT','TEXT','进行中','deepseek-flash','PENDING','STUDIO')", id);
+        long live = db.queryForObject("SELECT id FROM toolbox_chat_messages WHERE client_request_id='live'", Long.class);
+        chat.cancel(live);
+        verify(studio).onCanceled(id);
     }
 }

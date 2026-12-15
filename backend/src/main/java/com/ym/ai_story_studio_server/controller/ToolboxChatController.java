@@ -2,6 +2,8 @@ package com.ym.ai_story_studio_server.controller;
 
 import com.ym.ai_story_studio_server.common.Result;
 import com.ym.ai_story_studio_server.conversation.ConversationStudio;
+import com.ym.ai_story_studio_server.conversation.GuideConversation;
+import com.ym.ai_story_studio_server.conversation.GuideTopics;
 import com.ym.ai_story_studio_server.dto.toolbox.chat.*;
 import com.ym.ai_story_studio_server.service.ToolboxChatService;
 import com.ym.ai_story_studio_server.util.UserContext;
@@ -18,7 +20,10 @@ import java.util.List;
 public class ToolboxChatController {
     private final ToolboxChatService chat;
     private final ConversationStudio studio;
-    public ToolboxChatController(ToolboxChatService chat, ConversationStudio studio){this.chat=chat;this.studio=studio;}
+    private final GuideConversation guide;
+    public ToolboxChatController(ToolboxChatService chat, ConversationStudio studio, GuideConversation guide){this.chat=chat;this.studio=studio;this.guide=guide;}
+    public record GuideCatalog(boolean enabled, java.util.List<GuideTopics.Card> topics) {}
+    @GetMapping("/guide") public Result<GuideCatalog> guide(){return Result.success(new GuideCatalog(guide.enabled(), guide.topics()));}
     public record CreateSession(@Size(max=100) String title) {}
     @GetMapping("/sessions") public Result<List<ChatSession>> sessions(){return Result.success(chat.sessions());}
     @PostMapping("/sessions") public Result<ChatSession> create(@Valid @RequestBody(required=false) CreateSession request){return Result.success(chat.createSession(request==null?null:request.title()));}

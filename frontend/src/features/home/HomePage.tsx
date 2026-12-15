@@ -199,7 +199,7 @@ export function HomePage() {
         <div className="home-entry-grid">
           <button className="home-entry" type="button" onClick={() => navigate('/toolbox')}>
             <span className="home-entry-icon"><MessagesSquare aria-hidden size={21} /></span>
-            <span><strong>文字对话</strong><small>选题材、确认方向、写剧本和分镜</small></span>
+            <span><strong>指引创作</strong><small>点选已准备的标题，完成剧本、分镜和画面</small></span>
             <ArrowUpRight aria-hidden className="home-entry-arrow" size={18} />
           </button>
         </div>

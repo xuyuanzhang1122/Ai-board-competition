@@ -90,6 +90,8 @@ class ConversationRoutingTest {
         assertThat(brief.sources()).hasSize(1);
         assertThat(brief.sources().get(0).id()).isEqualTo("penglai_culture");
         assertThat(ConversationCommands.parse("确认方向 d1").kind()).isEqualTo(ConversationCommands.Kind.CONFIRM_DIRECTION);
+        assertThat(ConversationCommands.parse("不要确认方向 1").kind()).isEqualTo(ConversationCommands.Kind.NONE);
+        assertThat(ConversationCommands.parse("请不要确认方向 1，先改大纲").kind()).isEqualTo(ConversationCommands.Kind.NONE);
         assertThat(ConversationCommands.parse("就用第一个").directionIndex()).isEqualTo(1);
         assertThat(ConversationCommands.parse("确认剧本").kind()).isEqualTo(ConversationCommands.Kind.CONFIRM_SCRIPT);
         assertThat(ConversationCommands.parse("重生成镜头 2：把海浪改大").argument()).contains("海浪");

@@ -33,8 +33,18 @@ import java.util.UUID;
 /** One conversation drives the existing outline, script, storyboard, export and project services. */
 @Service
 public class ConversationStudio {
-    public record WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint) {}
-    public record Handled(String content, String status, Long jobId, String summary, String modality, String stage) {}
+    public record GuideOption(String token, String label) {}
+    public record WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint, String topicId, List<GuideOption> options) {
+        public WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint) {
+            this(phase, brainstormDraftId, creationDraftId, projectId, hint, null, List.of());
+        }
+    }
+    public record Handled(String content, String status, Long jobId, String summary, String modality, String stage,
+                          String assistantType, String resultUrl, String delivery, String providerTaskId) {
+        public Handled(String content, String status, Long jobId, String summary, String modality, String stage) {
+            this(content, status, jobId, summary, modality, stage, "TEXT", null, "STUDIO", null);
+        }
+    }
 
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -75,8 +85,35 @@ public class ConversationStudio {
 
     public WorkspaceView view(long sessionId) {
         Workspace workspace = load(sessionId);
-        if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "可以从题材、创作简报或一句故事想法开始。受众、渠道和目标可以留空。");
-        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hint(workspace.phase));
+        if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "请点选一个已准备的标题。", null, List.of());
+        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hint(workspace.phase), workspace.topic(), options(workspace.phase, workspace.topic()));
+    }
+
+    public String topicId(long sessionId) {
+        Workspace workspace = load(sessionId);
+        return workspace == null ? null : workspace.topic();
+    }
+
+    public Handled beginPreparedTopic(long sessionId, String topicId, String model) {
+        Handled handled = startOutline(sessionId, GuideTopics.brief(topicId), model);
+        db.update("UPDATE toolbox_chat_workspaces SET guide_topic=? WHERE session_id=?", topicId, sessionId);
+        return handled;
+    }
+
+    public Handled applyGuide(long sessionId, GuideStep step, String model) {
+        Workspace workspace = load(sessionId);
+        if (workspace == null || workspace.topic() == null) return done("请先点选一个已准备的标题。", "CHAT");
+        return switch (step.kind()) {
+            case "direction" -> confirmDirection(sessionId, workspace, new ConversationCommands.Command(ConversationCommands.Kind.CONFIRM_DIRECTION, step.argument(), Integer.parseInt(step.argument())), model);
+            case "script" -> confirmScript(sessionId, workspace, model);
+            case "board" -> confirmBoard(sessionId, workspace);
+            case "lock" -> lock(workspace, step.argument(), false);
+            case "unlock" -> lock(workspace, "", true);
+            case "partial" -> partial(sessionId, workspace, step.argument() + "：" + GuideTopics.partialInstruction(), model);
+            case "export" -> exportNote(workspace);
+            case "project" -> project(sessionId, workspace);
+            default -> done("这个步骤现在不能使用。", "CHAT");
+        };
     }
 
     public byte[] export(long sessionId, long userId) {
@@ -155,7 +192,10 @@ public class ConversationStudio {
     }
 
     private Handled startOutline(long sessionId, String content, String model) {
-        Brief brief = ConversationBriefs.parse(content);
+        return startOutline(sessionId, ConversationBriefs.parse(content), model);
+    }
+
+    private Handled startOutline(long sessionId, Brief brief, String model) {
         var hits = library.approvedKnowledge(clip(brief.theme(), 200));
         String knowledge = hits.isEmpty()
                 ? "没有命中已审核知识。大纲会把缺失标成待核实，不会编造来源。"
@@ -163,7 +203,7 @@ public class ConversationStudio {
         Draft draft = brainstorm.create(new Create(UUID.randomUUID().toString(), brief));
         Run run = brainstorm.generate(draft.id(), new Generate(UUID.randomUUID().toString(), draft.revision(), model));
         save(sessionId, "OUTLINE_RUNNING", brief, draft.id(), null, null, "OUTLINE", run.id());
-        return pending(knowledge + "\n\n正在整理 2–3 个故事方向。确认方向前不会写剧本。", brainstormJob(run.id(), draft.id()), "BRAINSTORM", "正在整理故事方向");
+        return pending(knowledge + "\n\n正在整理 2–3 个故事方向。请点选下一步里的方向，确认前不会写剧本。", brainstormJob(run.id(), draft.id()), "BRAINSTORM", "正在整理故事方向");
     }
 
     private Handled command(long sessionId, Workspace workspace, ConversationCommands.Command command, String model) {
@@ -217,7 +257,7 @@ public class ConversationStudio {
         var draft = creation.detail(workspace.creationId);
         var confirmed = draft.body().boardConfirmed() ? draft : creation.confirm(draft.id(), new Confirm(draft.revision(), "STORYBOARD"));
         save(sessionId, "READY", confirmed.body().brief(), workspace.brainstormId, confirmed.id(), workspace.projectId, null, null);
-        return done("分镜已确认。可以回复「导出分镜」下载六 Sheet Excel，或回复「建立项目」后打开 /editor。", "STORYBOARD");
+        return done("分镜已确认。可以点选导出六 Sheet Excel，或建立项目后打开 /editor。", "STORYBOARD");
     }
 
     private Handled lock(Workspace workspace, String argument, boolean unlock) {
@@ -308,7 +348,7 @@ public class ConversationStudio {
     }
 
     private String directions(Outline outline) {
-        StringBuilder text = new StringBuilder("已整理出以下方向。回复「确认方向 1」或方向 ID 后才会写剧本。\n");
+        StringBuilder text = new StringBuilder("已整理出以下方向。请点选「采用方向 1」或对应方向，确认前不会写剧本。\n");
         int index = 1;
         for (Direction direction : outline.directions()) {
             text.append('\n').append(index++).append(". ").append(direction.title()).append("（").append(direction.id()).append("）\n");
@@ -351,7 +391,7 @@ public class ConversationStudio {
         if (rows.isEmpty()) return null;
         var row = rows.get(0);
         return new Workspace(String.valueOf(row.get("phase")), number(row.get("brainstorm_draft_id")),
-                number(row.get("creation_draft_id")), number(row.get("project_id")));
+                number(row.get("creation_draft_id")), number(row.get("project_id")), row.get("guide_topic") == null ? null : String.valueOf(row.get("guide_topic")));
     }
 
     private Long brainstormJob(long runId, long draftId) {
@@ -386,13 +426,13 @@ public class ConversationStudio {
     private String hint(String phase) {
         return switch (phase) {
             case "OUTLINE_RUNNING" -> "正在整理故事方向。";
-            case "AWAIT_DIRECTION" -> "回复「确认方向 1」或方向 ID。";
+            case "AWAIT_DIRECTION" -> "点选一个方向。确认前不会写剧本。";
             case "SCRIPT_RUNNING" -> "正在写剧本。";
-            case "AWAIT_SCRIPT" -> "回复「确认剧本」，或直接发送修改意见。";
+            case "AWAIT_SCRIPT" -> "点选「确认剧本并生成分镜」。";
             case "BOARD_RUNNING", "PARTIAL_RUNNING" -> "正在处理分镜。";
-            case "AWAIT_BOARD" -> "回复「确认分镜」，或锁定、重生成指定镜头。";
-            case "READY" -> "可以导出六 Sheet Excel，或建立项目后进入分镜编辑器。";
-            default -> "可以从题材、创作简报或一句故事想法开始。";
+            case "AWAIT_BOARD" -> "可以确认分镜、锁定镜头，或按标题生成画面和短视频。";
+            case "READY" -> "可以导出 Excel、建立项目，或查看这个标题的画面和短视频。";
+            default -> "请点选一个已准备的标题。";
         };
     }
 
@@ -409,5 +449,33 @@ public class ConversationStudio {
         return text.length() <= max ? text : text.substring(0, max);
     }
 
-    private record Workspace(String phase, Long brainstormId, Long creationId, Long projectId) {}
+    private List<GuideOption> options(String phase, String topic) {
+        List<GuideOption> list = new ArrayList<>();
+        switch (phase) {
+            case "AWAIT_DIRECTION" -> {
+                list.add(new GuideOption("guide:direction:1", "采用方向 1"));
+                list.add(new GuideOption("guide:direction:2", "采用方向 2"));
+                list.add(new GuideOption("guide:direction:3", "采用方向 3"));
+            }
+            case "AWAIT_SCRIPT" -> list.add(new GuideOption("guide:script", "确认剧本并生成分镜"));
+            case "AWAIT_BOARD" -> {
+                list.add(new GuideOption("guide:board", "确认分镜"));
+                list.add(new GuideOption("guide:lock:1", "锁定第 1 镜"));
+                list.add(new GuideOption("guide:partial:1", "重生成第 1 镜"));
+                list.add(new GuideOption("guide:unlock", "解除锁定"));
+            }
+            case "READY" -> {
+                list.add(new GuideOption("guide:export", "导出六 Sheet Excel"));
+                list.add(new GuideOption("guide:project", "建立项目并进入编辑器"));
+            }
+            default -> { }
+        }
+        if (topic != null && !phase.endsWith("RUNNING")) {
+            list.add(new GuideOption("guide:image", "生成这个标题的画面"));
+            list.add(new GuideOption("guide:video", "生成这个标题的短视频"));
+        }
+        return List.copyOf(list);
+    }
+
+    private record Workspace(String phase, Long brainstormId, Long creationId, Long projectId, String topic) {}
 }

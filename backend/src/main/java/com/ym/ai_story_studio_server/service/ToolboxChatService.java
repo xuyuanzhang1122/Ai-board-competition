@@ -5,6 +5,8 @@ import com.ym.ai_story_studio_server.common.ResultCode;
 import com.ym.ai_story_studio_server.conversation.ConversationAttachments;
 import com.ym.ai_story_studio_server.conversation.ConversationRouter;
 import com.ym.ai_story_studio_server.conversation.ConversationStudio;
+import com.ym.ai_story_studio_server.conversation.GuideConversation;
+import com.ym.ai_story_studio_server.conversation.GuideStep;
 import com.ym.ai_story_studio_server.conversation.MediaNoticeComposer;
 import com.ym.ai_story_studio_server.dto.toolbox.chat.*;
 import com.ym.ai_story_studio_server.exception.BusinessException;
@@ -29,9 +31,11 @@ public class ToolboxChatService {
     private final ConversationRouter router;
     private final ConversationStudio studio;
     private final MediaNoticeComposer notices;
+    private final GuideConversation guide;
+    static final String GUIDE_REJECTION = "演示模式只接受已准备的标题和步骤。不能自由输入、上传附件，或自行要求生成画面和视频。";
 
     public ToolboxChatService(JdbcTemplate db, TransactionTemplate transactions, AiTextService text, ObjectMapper json,
-                              ConversationRouter router, ConversationStudio studio, MediaNoticeComposer notices) {
+                              ConversationRouter router, ConversationStudio studio, MediaNoticeComposer notices, GuideConversation guide) {
         this.db = db;
         this.transactions = transactions;
         this.text = text;
@@ -39,6 +43,7 @@ public class ToolboxChatService {
         this.router = router;
         this.studio = studio;
         this.notices = notices;
+        this.guide = guide;
     }
 
     private static final RowMapper<ChatSession> SESSION = (r, n) -> new ChatSession(r.getLong("id"), r.getString("title"),
@@ -94,13 +99,20 @@ public class ToolboxChatService {
             if (request.clientRequestId() == null || !request.clientRequestId().matches("[A-Za-z0-9_-]{1,80}")
                     || request.content() == null || request.content().isBlank() || request.content().length() > 10000)
                 throw new BusinessException(ResultCode.PARAM_INVALID, "消息参数无效");
+            if (guide.enabled()) {
+                GuideStep step = GuideStep.parse(request.content());
+                if (step == null) throw new BusinessException(ResultCode.PARAM_INVALID, GUIDE_REJECTION);
+                synchronizeResults();
+                rejectIfBusy(id);
+                ConversationStudio.Handled handled = "topic".equals(step.kind())
+                        ? studio.beginPreparedTopic(id, step.argument(), request.model())
+                        : step.media() ? guide.media(id, step) : studio.applyGuide(id, step, request.model());
+                Accepted accepted = acceptStudio(id, request, handled);
+                if (handled.providerTaskId() != null) guide.remember(accepted.assistantMessage().id(), id, studio.topicId(id), step.kind(), handled.providerTaskId());
+                return accepted;
+            }
             synchronizeResults();
-            Integer active = db.queryForObject("""
-                    SELECT COUNT(*) FROM toolbox_chat_messages m
-                    LEFT JOIN jobs j ON m.job_id=j.id
-                    WHERE m.session_id=? AND m.role='ASSISTANT' AND (m.status IN ('PENDING','RUNNING') OR j.status IN ('PENDING','RUNNING'))
-                    """, Integer.class, id);
-            if (active != null && active > 0) throw new BusinessException(ResultCode.REQUEST_TOO_FREQUENT, "本会话已有任务执行中，请等待完成");
+            rejectIfBusy(id);
             var history = messages(id);
             String context = context(history);
             var route = router.route(new ConversationRouter.RouteInput(request.model(), request.content(), context, ConversationAttachments.note(request.content())));
@@ -143,11 +155,13 @@ public class ToolboxChatService {
     private Accepted acceptStudio(long id, ChatSendRequest request, ConversationStudio.Handled handled) {
         long userId = insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,route_modality,route_stage,delivery) VALUES(?,?,'USER',?,?,?,'SUCCEEDED',?,?,'STUDIO')",
                 id, request.clientRequestId(), request.type(), request.content(), request.model(), handled.modality(), handled.stage());
+        String assistantType = handled.assistantType() == null ? "TEXT" : handled.assistantType();
+        String delivery = handled.delivery() == null ? "STUDIO" : handled.delivery();
         long assistantId = handled.jobId() == null
-                ? insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,route_modality,route_stage,context_summary,delivery) VALUES(?,?,'ASSISTANT','TEXT',?,? ,?, ?,?,?,'STUDIO')",
-                id, request.clientRequestId(), handled.content(), request.model(), handled.status(), handled.modality(), handled.stage(), clip(handled.summary(), 180))
-                : insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,job_id,status,route_modality,route_stage,context_summary,delivery) VALUES(?,?,'ASSISTANT','TEXT',?,?,?,?,?,?,?,'STUDIO')",
-                id, request.clientRequestId(), handled.content(), request.model(), handled.jobId(), handled.status(), handled.modality(), handled.stage(), clip(handled.summary(), 180));
+                ? insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,result_url,route_modality,route_stage,context_summary,delivery) VALUES(?,?,'ASSISTANT',?,?,?,?,?,?,?,?,?)",
+                id, request.clientRequestId(), assistantType, handled.content(), request.model(), handled.status(), handled.resultUrl(), handled.modality(), handled.stage(), clip(handled.summary(), 180), delivery)
+                : insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,job_id,status,route_modality,route_stage,context_summary,delivery) VALUES(?,?,'ASSISTANT',?,?,?,?,?,?,?,?,?)",
+                id, request.clientRequestId(), assistantType, handled.content(), request.model(), handled.jobId(), handled.status(), handled.modality(), handled.stage(), clip(handled.summary(), 180), delivery);
         db.update("UPDATE toolbox_chat_sessions SET updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
         return new Accepted(message(userId), message(assistantId), handled.jobId() == null ? 0L : handled.jobId());
     }
@@ -160,8 +174,8 @@ public class ToolboxChatService {
             if (!"ASSISTANT".equals(current.role())) throw new BusinessException(ResultCode.PARAM_INVALID, "只能取消助手任务");
             String delivery = db.queryForObject("SELECT delivery FROM toolbox_chat_messages WHERE id=?", String.class, messageId);
             if (current.jobId() != null) db.update("UPDATE jobs SET status='CANCELED',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'", current.jobId());
-            db.update("UPDATE toolbox_chat_messages SET status='CANCELED',error_message='已停止显示；已受理的上游调用可能继续执行' WHERE id=? AND status IN ('PENDING','RUNNING')", messageId);
-            if ("STUDIO".equals(delivery)) studio.onCanceled(session);
+            int changed = db.update("UPDATE toolbox_chat_messages SET status='CANCELED',error_message='已停止显示；已受理的上游调用可能继续执行' WHERE id=? AND status IN ('PENDING','RUNNING')", messageId);
+            if ("STUDIO".equals(delivery) && changed == 1) studio.onCanceled(session);
             return message(messageId);
         });
     }
@@ -219,6 +233,16 @@ public class ToolboxChatService {
                     state, content, row.get("error_message"), row.get("result_url"), row.get("id"));
         }
         studio.synchronize();
+        if (guide.enabled()) guide.synchronize();
+    }
+
+    private void rejectIfBusy(long id) {
+        Integer active = db.queryForObject("""
+                SELECT COUNT(*) FROM toolbox_chat_messages m
+                LEFT JOIN jobs j ON m.job_id=j.id
+                WHERE m.session_id=? AND m.role='ASSISTANT' AND (m.status IN ('PENDING','RUNNING') OR j.status IN ('PENDING','RUNNING'))
+                """, Integer.class, id);
+        if (active != null && active > 0) throw new BusinessException(ResultCode.REQUEST_TOO_FREQUENT, "本会话已有任务执行中，请等待完成");
     }
 
     public List<Map<String, Object>> pendingJobs() {

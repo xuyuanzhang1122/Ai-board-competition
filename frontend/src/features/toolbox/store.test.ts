@@ -31,6 +31,7 @@ function setup() {
     cancelMessage: vi.fn(),
     deleteSession: vi.fn(),
     exportStoryboard: vi.fn(),
+    guide: vi.fn().mockResolvedValue({ enabled: true, topics: [] }),
   }
   return { api, store: createChatStore(api, () => 'one-request-id') }
 }

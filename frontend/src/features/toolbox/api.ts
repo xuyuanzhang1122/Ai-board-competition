@@ -20,12 +20,28 @@ export interface ChatMessage {
   status: MessageStatus
   type: MessageType
 }
+export interface GuideOption {
+  label: string
+  token: string
+}
+export interface GuideTopic {
+  id: string
+  kind: string
+  summary: string
+  title: string
+}
+export interface GuideCatalog {
+  enabled: boolean
+  topics: GuideTopic[]
+}
 export interface ChatWorkspace {
   brainstormDraftId: number | null
   creationDraftId: number | null
   hint: string
+  options?: GuideOption[]
   phase: string
   projectId: number | null
+  topicId?: string | null
 }
 export interface SessionDetail {
   messages: ChatMessage[]
@@ -46,6 +62,9 @@ export interface AcceptedMessage {
 }
 const base = '/toolbox/chat'
 export const toolboxApi = {
+  guide(): Promise<GuideCatalog> {
+    return api.get(`${base}/guide`)
+  },
   getSessions(): Promise<ChatSession[]> {
     return api.get(`${base}/sessions`)
   },

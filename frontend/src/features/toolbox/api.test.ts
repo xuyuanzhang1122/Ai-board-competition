@@ -6,6 +6,11 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() })
 vi.mock('@/shared/api/client', () => ({ default: http }))
 describe('server-owned toolbox API', () => {
   beforeEach(() => vi.clearAllMocks())
+  it('loads the guided catalog before free text is offered', async () => {
+    http.get.mockResolvedValue({ enabled: true, topics: [] })
+    await toolboxApi.guide()
+    expect(http.get).toHaveBeenCalledWith('/toolbox/chat/guide')
+  })
   it('loads authoritative messages from the durable chat endpoint', async () => {
     http.get.mockResolvedValue({ session: { id: 4 }, messages: [] })
     await toolboxApi.getSession(4)

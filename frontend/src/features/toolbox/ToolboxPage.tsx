@@ -24,7 +24,7 @@ import type { ModelVO } from '@/shared/types/api'
 
 import { STORY_TOPICS } from '@/features/creation/topics'
 
-import { toolboxApi } from './api'
+import { toolboxApi, type GuideCatalog } from './api'
 import { ChatComposer } from './components/ChatComposer'
 import { ConversationMessage } from './components/ChatMessage'
 import { getComposerError } from './composer-validation'
@@ -34,6 +34,17 @@ import { BLANK_BRIEF, topicConversationPrompt } from './topic-prompts'
 
 export function ToolboxPage() {
   useEffect(() => applyToolboxTitle(document), [])
+  useEffect(() => {
+    let mounted = true
+    void toolboxApi.guide().then((value) => {
+      if (mounted) setGuide(value)
+    }).catch(() => {
+      if (mounted) setGuide({ enabled: true, topics: [] })
+    })
+    return () => {
+      mounted = false
+    }
+  }, [])
   const account = useUserStore((value) =>
     value.token && value.userId !== null ? String(value.userId) : null,
   )
@@ -53,6 +64,8 @@ export function ToolboxPage() {
   const [modelError, setModelError] = useState('')
   const [creating, setCreating] = useState(false)
   const [modelReload, setModelReload] = useState(0)
+  const [guide, setGuide] = useState<GuideCatalog | null>(null)
+  const guided = !guide || guide.enabled
   const scrollRef = useRef<HTMLDivElement>(null)
   const hasMessages = state.messages.length > 0
   const activeTasks = state.messages.some(isActiveTask)
@@ -138,7 +151,8 @@ export function ToolboxPage() {
       return
     setCreating(true)
     try {
-      const id = await chatStore.getState().ensureSession(draft)
+      const topicTitle = guide?.topics.find((item) => draft === `guide:topic:${item.id}`)?.title
+      const id = await chatStore.getState().ensureSession(topicTitle || (draft.startsWith('guide:') ? '指引创作' : draft))
       if (chatStore.getState().account !== account) return
       setParams({ session: String(id) }, { replace: sessionId === null })
       const accepted = await chatStore.getState().send(draft, model)
@@ -167,7 +181,29 @@ export function ToolboxPage() {
       chatStore.setState({ error: error instanceof Error ? error.message : '分镜表导出失败' })
     }
   }
-  const stageActions = state.workspace && state.workspace.phase !== 'IDLE' ? (
+  const modelSelect = (
+    <label className="toolbox-model-select">
+      <select aria-label="选择文字模型" disabled={availableModels.length === 0} value={model} onChange={(event) => setModel(event.target.value)}>
+        {availableModels.length === 0 && <option value="">暂无可用文字模型</option>}
+        {availableModels.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+      </select>
+    </label>
+  )
+  const guideActions = (
+    <div className="toolbox-stage-actions">
+      <p>{state.workspace?.hint || '点选已准备的标题。演示不能自由输入、上传附件，或自行要求生成画面和视频。'}</p>
+      <div>
+        {(state.workspace?.options ?? []).map((option) => (
+          <button disabled={creating || state.sending || activeTasks || !model} key={option.token} type="button" onClick={() => void send(option.token)}>
+            {option.label}
+          </button>
+        ))}
+        {state.workspace?.projectId ? <Link to={`/editor/${state.workspace.projectId}`}>打开分镜编辑器</Link> : null}
+        {modelSelect}
+      </div>
+    </div>
+  )
+  const stageActions = !guided && state.workspace && state.workspace.phase !== 'IDLE' ? (
     <div className="toolbox-stage-actions">
       <p>{state.workspace.hint}</p>
       <div>
@@ -352,9 +388,9 @@ export function ToolboxPage() {
               </div>
             </div>
             <footer className="toolbox-footer">
-              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。出图未接通时只会给出画面提示词。</p>
-              {stageActions}
-              {composer}
+              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。画面和短视频只跟随已选标题的引导步骤。</p>
+              {guided ? guideActions : stageActions}
+              {guided ? null : composer}
               <p className="toolbox-competition-note">
                 本版本仅供参赛展示与评审使用，非正式商业版本
               </p>
@@ -363,25 +399,38 @@ export function ToolboxPage() {
         ) : (
           <section className="toolbox-empty">
             <div className="toolbox-empty-content">
-              <h1>今天想聊点什么？</h1>
-              <p className="toolbox-empty-lead">一条消息即可写旁白、整理方向或提出画面。受众、渠道和目标可以留空。出图未开放时会返回可复制的画面提示词。</p>
-              {composer}
+              <h1>{guided ? '点选一个已准备的标题' : '今天想聊点什么？'}</h1>
+              <p className="toolbox-empty-lead">
+                {guided
+                  ? '决赛演示按标题往下走：方向、剧本、分镜、锁定或重生成、导出、建项目，以及这个标题的画面和短视频。不能自由输入或上传附件。'
+                  : '一条消息即可写旁白、整理方向或提出画面。受众、渠道和目标可以留空。'}
+              </p>
+              {guided ? modelSelect : composer}
               <div className="toolbox-suggestions">
-                <p>烟台题材</p>
-                {STORY_TOPICS.map((topic) => (
-                  <button key={topic.id} type="button" onClick={() => void send(topicConversationPrompt(topic))}>
+                <p>{guided ? '已准备的标题' : '烟台题材'}</p>
+                {(guided ? guide?.topics ?? [] : STORY_TOPICS.map((topic) => ({ id: topic.id, title: topic.title, summary: topic.summary, kind: topic.kind }))).map((topic) => (
+                  <button
+                    disabled={guided && (!model || creating || state.sending)}
+                    key={topic.id}
+                    type="button"
+                    onClick={() => void send(guided ? `guide:topic:${topic.id}` : topicConversationPrompt(topic as (typeof STORY_TOPICS)[number]))}
+                  >
                     <BookOpen size={18} />
                     <span><strong>{topic.title}</strong>{topic.summary}</span>
                   </button>
                 ))}
-                <button type="button" onClick={() => setContent(BLANK_BRIEF)}>
-                  <Sparkles size={18} />
-                  <span><strong>选填简报</strong>受众、渠道和目标可以留空</span>
-                </button>
-                <button type="button" onClick={() => setContent('帮我写一段旁白')}>
-                  <MessageSquare size={18} />
-                  <span><strong>写一段旁白</strong>只生成文字，不会出图</span>
-                </button>
+                {!guided && (
+                  <>
+                    <button type="button" onClick={() => setContent(BLANK_BRIEF)}>
+                      <Sparkles size={18} />
+                      <span><strong>选填简报</strong>受众、渠道和目标可以留空</span>
+                    </button>
+                    <button type="button" onClick={() => setContent('帮我写一段旁白')}>
+                      <MessageSquare size={18} />
+                      <span><strong>写一段旁白</strong>只生成文字，不会出图</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
             <p className="toolbox-empty-brand">

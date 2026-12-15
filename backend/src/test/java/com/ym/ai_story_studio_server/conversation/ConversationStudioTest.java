@@ -88,7 +88,7 @@ class ConversationStudioTest {
         db.update("INSERT INTO toolbox_chat_workspaces(session_id,phase,brainstorm_draft_id,pending_kind,pending_run_id) VALUES(1,'OUTLINE_RUNNING',3,'OUTLINE',9)");
         db.update("INSERT INTO toolbox_chat_messages(session_id,role,content,status,delivery) VALUES(1,'ASSISTANT','整理中','PENDING','STUDIO')");
         studio.synchronize();
-        assertThat(db.queryForObject("SELECT content FROM toolbox_chat_messages WHERE id=1", String.class)).contains("海岸相聚").contains("确认方向 1");
+        assertThat(db.queryForObject("SELECT content FROM toolbox_chat_messages WHERE id=1", String.class)).contains("海岸相聚").contains("采用方向 1");
         assertThat(db.queryForObject("SELECT phase FROM toolbox_chat_workspaces WHERE session_id=1", String.class)).isEqualTo("AWAIT_DIRECTION");
         verify(brainstorm).adopt(eq(3L), eq(9L), any());
     }
