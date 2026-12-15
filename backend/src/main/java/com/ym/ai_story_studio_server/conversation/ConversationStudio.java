@@ -1,0 +1,413 @@
+package com.ym.ai_story_studio_server.conversation;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormService;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Create;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Direction;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Draft;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Generate;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Handoff;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Outline;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Revision;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Run;
+import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Save;
+import com.ym.ai_story_studio_server.creation.CreationExport;
+import com.ym.ai_story_studio_server.creation.CreationService;
+import com.ym.ai_story_studio_server.creation.CreationTypes.Body;
+import com.ym.ai_story_studio_server.creation.CreationTypes.Brief;
+import com.ym.ai_story_studio_server.creation.CreationTypes.Confirm;
+import com.ym.ai_story_studio_server.creation.CreationTypes.PartialGenerate;
+import com.ym.ai_story_studio_server.creation.CreationTypes.ProjectRequest;
+import com.ym.ai_story_studio_server.creation.CreationTypes.Shot;
+import com.ym.ai_story_studio_server.creation.CreationTypes.ShotLocks;
+import com.ym.ai_story_studio_server.exception.BusinessException;
+import com.ym.ai_story_studio_server.util.UserContext;
+import com.ym.ai_story_studio_server.workbench.WorkbenchLibraryService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** One conversation drives the existing outline, script, storyboard, export and project services. */
+@Service
+public class ConversationStudio {
+    public record WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint) {}
+    public record Handled(String content, String status, Long jobId, String summary, String modality, String stage) {}
+
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private final BrainstormService brainstorm;
+    private final CreationService creation;
+    private final CreationExport export;
+    private final WorkbenchLibraryService library;
+
+    public ConversationStudio(JdbcTemplate db, ObjectMapper json, BrainstormService brainstorm, CreationService creation,
+                              CreationExport export, WorkbenchLibraryService library) {
+        this.db = db;
+        this.json = json;
+        this.brainstorm = brainstorm;
+        this.creation = creation;
+        this.export = export;
+        this.library = library;
+    }
+
+    public Optional<Handled> accept(long sessionId, String content, String model, ConversationRouter.Route route) {
+        if ("IMAGE".equals(route.modality()) || "VIDEO".equals(route.modality())) return Optional.empty();
+        Workspace workspace = load(sessionId);
+        ConversationCommands.Command command = ConversationCommands.parse(content);
+        if (command.kind() != ConversationCommands.Kind.NONE) return Optional.of(command(sessionId, workspace, command, model));
+        if ("STORYBOARD_PARTIAL".equals(route.stage()) && (workspace == null || workspace.creationId == null)) {
+            return Optional.of(done("当前对话还没有可修改的分镜。可以先从题材或创作简报开始，确认方向后再生成分镜。", "STORYBOARD_PARTIAL"));
+        }
+        if (workspace != null && "AWAIT_SCRIPT".equals(workspace.phase)) return Optional.of(reviseScript(sessionId, workspace, content, model));
+        if (shouldStartOutline(workspace, route, content)) return Optional.of(startOutline(sessionId, content, model));
+        return Optional.empty();
+    }
+
+    public void onCanceled(long sessionId) {
+        db.update("""
+                UPDATE toolbox_chat_workspaces SET phase='IDLE', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP
+                WHERE session_id=? AND phase IN ('OUTLINE_RUNNING','SCRIPT_RUNNING','BOARD_RUNNING','PARTIAL_RUNNING')
+                """, sessionId);
+    }
+
+    public WorkspaceView view(long sessionId) {
+        Workspace workspace = load(sessionId);
+        if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "可以从题材、创作简报或一句故事想法开始。受众、渠道和目标可以留空。");
+        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hint(workspace.phase));
+    }
+
+    public byte[] export(long sessionId, long userId) {
+        Integer owned = db.queryForObject("SELECT COUNT(*) FROM toolbox_chat_sessions WHERE id=? AND user_id=? AND deleted_at IS NULL", Integer.class, sessionId, userId);
+        if (owned == null || owned == 0) throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.RESOURCE_NOT_FOUND, "会话不存在");
+        Workspace workspace = load(sessionId);
+        if (workspace == null || workspace.creationId == null) throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.PARAM_INVALID, "当前对话还没有可导出的分镜");
+        return export.export(workspace.creationId);
+    }
+
+    public void synchronize() {
+        var rows = db.queryForList("""
+                SELECT m.id message_id, m.session_id, w.phase, w.pending_kind, w.pending_run_id, w.brainstorm_draft_id, w.creation_draft_id, s.user_id
+                FROM toolbox_chat_messages m
+                JOIN toolbox_chat_workspaces w ON w.session_id=m.session_id
+                JOIN toolbox_chat_sessions s ON s.id=m.session_id
+                WHERE m.delivery='STUDIO' AND m.role='ASSISTANT' AND m.status IN ('PENDING','RUNNING')
+                """);
+        if (rows.isEmpty()) return;
+        brainstorm.synchronizeResults();
+        creation.synchronizeResults();
+        for (var row : rows) {
+            long sessionId = ((Number) row.get("session_id")).longValue();
+            long messageId = ((Number) row.get("message_id")).longValue();
+            long owner = ((Number) row.get("user_id")).longValue();
+            Long previous = UserContext.getUserId();
+            UserContext.setUserId(owner);
+            try {
+                project(sessionId, messageId, String.valueOf(row.get("pending_kind")), number(row.get("pending_run_id")),
+                        number(row.get("brainstorm_draft_id")), number(row.get("creation_draft_id")));
+            } catch (RuntimeException error) {
+                fail(messageId, sessionId, error instanceof BusinessException ? error.getMessage() : "创作结果还不能写入对话，请稍后重试");
+            } finally {
+                if (previous == null) UserContext.clear();
+                else UserContext.setUserId(previous);
+            }
+        }
+    }
+
+    private void project(long sessionId, long messageId, String kind, Long runId, Long brainstormId, Long creationId) {
+        if ("OUTLINE".equals(kind) && brainstormId != null && runId != null) projectOutline(sessionId, messageId, brainstormId, runId);
+        else if (creationId != null && runId != null) projectCreation(sessionId, messageId, creationId, runId, kind);
+    }
+
+    private void projectOutline(long sessionId, long messageId, long draftId, long runId) {
+        Draft draft = brainstorm.detail(draftId);
+        Run run = draft.runs().stream().filter(item -> item.id() == runId).findFirst().orElse(null);
+        if (run == null || "PENDING".equals(run.status()) || "RUNNING".equals(run.status())) return;
+        if (run.output() == null || run.output().directions() == null || run.output().directions().isEmpty()) {
+            fail(messageId, sessionId, run.error() == null ? "大纲还没有可确认的方向，请补充描述后再试" : run.error());
+            return;
+        }
+        if (!run.applied()) brainstorm.adopt(draft.id(), run.id(), new Revision(draft.revision()));
+        String text = directions(run.output());
+        complete(messageId, text, "请回复「确认方向 1」或方向 ID。确认前不会写剧本。");
+        db.update("UPDATE toolbox_chat_workspaces SET phase='AWAIT_DIRECTION', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", sessionId);
+    }
+
+    private void projectCreation(long sessionId, long messageId, long draftId, long runId, String kind) {
+        var draft = creation.detail(draftId);
+        var run = draft.runs().stream().filter(item -> item.id() == runId).findFirst().orElse(null);
+        if (run == null || "PENDING".equals(run.status()) || "RUNNING".equals(run.status())) return;
+        if (!"SUCCEEDED".equals(run.status()) || run.output() == null || run.output().isBlank()) {
+            fail(messageId, sessionId, run == null || run.error() == null ? "生成没有完成，请重试" : run.error());
+            return;
+        }
+        if (!run.applied()) draft = creation.adopt(draftId, run.id(), new com.ym.ai_story_studio_server.creation.CreationTypes.Adopt(draft.revision()));
+        if ("SCRIPT".equals(kind)) {
+            complete(messageId, "剧本已写好。请回复「确认剧本」后生成分镜；直接发送修改意见会按补充要求重写剧本。\n\n" + draft.body().script(), "剧本待确认");
+            db.update("UPDATE toolbox_chat_workspaces SET phase='AWAIT_SCRIPT', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", sessionId);
+            return;
+        }
+        String board = shots(draft.body());
+        complete(messageId, "分镜已更新。可以回复「确认分镜」、`锁定镜头 1` 或 `重生成镜头 1：修改要求`。\n\n" + board, "分镜待确认或继续修改");
+        db.update("UPDATE toolbox_chat_workspaces SET phase='AWAIT_BOARD', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", sessionId);
+    }
+
+    private Handled startOutline(long sessionId, String content, String model) {
+        Brief brief = ConversationBriefs.parse(content);
+        var hits = library.approvedKnowledge(clip(brief.theme(), 200));
+        String knowledge = hits.isEmpty()
+                ? "没有命中已审核知识。大纲会把缺失标成待核实，不会编造来源。"
+                : "已检索到 " + hits.size() + " 条已审核知识：" + hits.stream().map(WorkbenchLibraryService.Knowledge::title).limit(5).reduce((a, b) -> a + "、" + b).orElse("");
+        Draft draft = brainstorm.create(new Create(UUID.randomUUID().toString(), brief));
+        Run run = brainstorm.generate(draft.id(), new Generate(UUID.randomUUID().toString(), draft.revision(), model));
+        save(sessionId, "OUTLINE_RUNNING", brief, draft.id(), null, null, "OUTLINE", run.id());
+        return pending(knowledge + "\n\n正在整理 2–3 个故事方向。确认方向前不会写剧本。", brainstormJob(run.id(), draft.id()), "BRAINSTORM", "正在整理故事方向");
+    }
+
+    private Handled command(long sessionId, Workspace workspace, ConversationCommands.Command command, String model) {
+        if (workspace == null) return done("当前对话还没有创作进度。可以先发送题材或创作简报。", "CHAT");
+        return switch (command.kind()) {
+            case CONFIRM_DIRECTION -> confirmDirection(sessionId, workspace, command, model);
+            case CONFIRM_SCRIPT -> confirmScript(sessionId, workspace, model);
+            case CONFIRM_BOARD -> confirmBoard(sessionId, workspace);
+            case LOCK -> lock(workspace, command.argument(), false);
+            case UNLOCK -> lock(workspace, "", true);
+            case PARTIAL -> partial(sessionId, workspace, command.argument(), model);
+            case EXPORT -> exportNote(workspace);
+            case PROJECT -> project(sessionId, workspace);
+            case NONE -> done("还不能识别这条创作指令。", "CHAT");
+        };
+    }
+
+    private Handled confirmDirection(long sessionId, Workspace workspace, ConversationCommands.Command command, String model) {
+        if (workspace.brainstormId == null) return done("还没有可确认的故事方向。", "BRAINSTORM");
+        Draft draft = brainstorm.detail(workspace.brainstormId);
+        Outline outline = draft.outline();
+        if (outline == null || outline.directions() == null || outline.directions().isEmpty()) {
+            return done("方向还没有准备好。请等当前整理结束，或补充描述后再生成。", "BRAINSTORM");
+        }
+        Direction chosen = choose(outline, command);
+        if (chosen == null) return done("没有找到这个方向。请回复「确认方向 1」或列表中的方向 ID。", "BRAINSTORM");
+        Outline selected = new Outline(outline.directions(), chosen.id(), "在对话中确认采用该方向");
+        Draft saved = brainstorm.save(draft.id(), new Save(draft.revision(), draft.brief(), selected));
+        Draft confirmed = brainstorm.confirm(saved.id(), new Revision(saved.revision()));
+        var handoff = brainstorm.handoff(confirmed.id(), new Handoff(confirmed.revision(), UUID.randomUUID().toString()));
+        var creationDraft = creation.detail(handoff.draftId());
+        var run = creation.generate(creationDraft.id(), new com.ym.ai_story_studio_server.creation.CreationTypes.Generate(
+                UUID.randomUUID().toString(), creationDraft.revision(), "SCRIPT", model));
+        save(sessionId, "SCRIPT_RUNNING", creationDraft.body().brief(), workspace.brainstormId, handoff.draftId(), null, "SCRIPT", run.id());
+        return pending("已确认方向《" + chosen.title() + "》。正在根据已发布剧本提示词写剧本。", run.jobId(), "SCRIPT", "正在写剧本");
+    }
+
+    private Handled confirmScript(long sessionId, Workspace workspace, String model) {
+        if (workspace.creationId == null) return done("还没有剧本可以确认。", "SCRIPT");
+        var draft = creation.detail(workspace.creationId);
+        if (draft.body().script() == null || draft.body().script().isBlank()) return done("剧本还没有写完。", "SCRIPT");
+        var confirmed = draft.body().scriptConfirmed() ? draft : creation.confirm(draft.id(), new Confirm(draft.revision(), "SCRIPT"));
+        var run = creation.generate(confirmed.id(), new com.ym.ai_story_studio_server.creation.CreationTypes.Generate(
+                UUID.randomUUID().toString(), confirmed.revision(), "STORYBOARD", model));
+        save(sessionId, "BOARD_RUNNING", confirmed.body().brief(), workspace.brainstormId, confirmed.id(), workspace.projectId, "BOARD", run.id());
+        return pending("剧本已确认。正在生成结构化分镜。", run.jobId(), "STORYBOARD", "正在生成分镜");
+    }
+
+    private Handled confirmBoard(long sessionId, Workspace workspace) {
+        if (workspace.creationId == null) return done("还没有分镜可以确认。", "STORYBOARD");
+        var draft = creation.detail(workspace.creationId);
+        var confirmed = draft.body().boardConfirmed() ? draft : creation.confirm(draft.id(), new Confirm(draft.revision(), "STORYBOARD"));
+        save(sessionId, "READY", confirmed.body().brief(), workspace.brainstormId, confirmed.id(), workspace.projectId, null, null);
+        return done("分镜已确认。可以回复「导出分镜」下载六 Sheet Excel，或回复「建立项目」后打开 /editor。", "STORYBOARD");
+    }
+
+    private Handled lock(Workspace workspace, String argument, boolean unlock) {
+        if (workspace.creationId == null) return done("还没有可锁定的分镜。", "STORYBOARD_PARTIAL");
+        var draft = creation.detail(workspace.creationId);
+        List<String> ids = unlock ? List.of() : shotIds(draft.body(), argument, false);
+        creation.lockShots(draft.id(), new ShotLocks(draft.revision(), ids));
+        return done(unlock ? "已解除全部镜头锁定。" : "已锁定镜头：" + String.join("、", ids) + "。锁定镜头不会被局部重生成改写。", "STORYBOARD_PARTIAL");
+    }
+
+    private Handled partial(long sessionId, Workspace workspace, String argument, String model) {
+        if (workspace.creationId == null) return done("还没有可局部修改的分镜。", "STORYBOARD_PARTIAL");
+        int split = argument.indexOf('：');
+        if (split < 0) split = argument.indexOf(':');
+        if (split <= 0 || split == argument.length() - 1) return done("请用「重生成镜头 1：修改要求」指定镜头和修改内容。", "STORYBOARD_PARTIAL");
+        var draft = creation.detail(workspace.creationId);
+        List<String> shots = shotIds(draft.body(), argument.substring(0, split), false);
+        String instruction = argument.substring(split + 1).trim();
+        var run = creation.partial(draft.id(), new PartialGenerate(UUID.randomUUID().toString(), draft.revision(), model, shots, draft.lockedShotIds(), instruction));
+        save(sessionId, "PARTIAL_RUNNING", draft.body().brief(), workspace.brainstormId, draft.id(), workspace.projectId, "PARTIAL", run.id());
+        return pending("正在按已发布的局部修订提示词重写镜头 " + String.join("、", shots) + "。锁定镜头会保持不变。", run.jobId(), "STORYBOARD_PARTIAL", "正在局部重写分镜");
+    }
+
+    private Handled exportNote(Workspace workspace) {
+        if (workspace.creationId == null) return done("还没有可导出的分镜。", "STORYBOARD");
+        var body = creation.detail(workspace.creationId).body();
+        if (!(body.scriptConfirmed() && body.boardConfirmed() && body.scriptVersion() == body.boardScriptVersion())) {
+            return done("请先确认当前剧本和分镜，再导出。Excel 含分镜、出场人物、场景、道具、来源与复核、创作记录六个 Sheet。", "STORYBOARD");
+        }
+        return done("六 Sheet Excel 已可下载。表为分镜、出场人物、场景、道具、来源与复核、创作记录。", "STORYBOARD");
+    }
+
+    private Handled project(long sessionId, Workspace workspace) {
+        if (workspace.creationId == null) return done("还没有可建项的分镜。", "STORYBOARD");
+        var draft = creation.detail(workspace.creationId);
+        var result = creation.createProject(draft.id(), new ProjectRequest(draft.revision(), UUID.randomUUID().toString()));
+        save(sessionId, "READY", draft.body().brief(), workspace.brainstormId, draft.id(), result.projectId(), null, null);
+        return done("项目已建立。可以打开分镜编辑器继续调整：/editor/" + result.projectId(), "STORYBOARD");
+    }
+
+    private Handled reviseScript(long sessionId, Workspace workspace, String content, String model) {
+        var draft = creation.detail(workspace.creationId);
+        String materials = draft.body().brief().materials();
+        String addition = "\n补充要求：" + content.trim();
+        if (materials.length() + addition.length() > 11000) return done("补充要求超过简报长度上限，请精简后再发送。", "SCRIPT");
+        Brief brief = new Brief(draft.body().brief().theme(), draft.body().brief().audience(), draft.body().brief().channel(),
+                draft.body().brief().goal(), draft.body().brief().duration(), draft.body().brief().aspectRatio(),
+                materials + addition, draft.body().brief().sources());
+        var saved = creation.save(draft.id(), new com.ym.ai_story_studio_server.creation.CreationTypes.Save(
+                draft.revision(), brief, draft.body().script(), draft.body().storyboard()));
+        var run = creation.generate(saved.id(), new com.ym.ai_story_studio_server.creation.CreationTypes.Generate(
+                UUID.randomUUID().toString(), saved.revision(), "SCRIPT", model));
+        save(sessionId, "SCRIPT_RUNNING", brief, workspace.brainstormId, saved.id(), workspace.projectId, "SCRIPT", run.id());
+        return pending("已把修改意见写入选填简报，正在重写剧本。", run.jobId(), "SCRIPT", "正在按修改意见重写剧本");
+    }
+
+    private boolean shouldStartOutline(Workspace workspace, ConversationRouter.Route route, String content) {
+        boolean open = workspace == null || "IDLE".equals(workspace.phase) || "AWAIT_DIRECTION".equals(workspace.phase);
+        if (!open) return false;
+        if ("BRAINSTORM".equals(route.stage()) || "SCRIPT".equals(route.stage()) || "STORYBOARD".equals(route.stage())) return true;
+        return content != null && content.contains("【创作简报】");
+    }
+
+    private Direction choose(Outline outline, ConversationCommands.Command command) {
+        if (command.directionIndex() >= 1 && command.directionIndex() <= outline.directions().size()) {
+            return outline.directions().get(command.directionIndex() - 1);
+        }
+        for (Direction direction : outline.directions()) {
+            if (direction.id().equals(command.argument()) || String.valueOf(outline.directions().indexOf(direction) + 1).equals(command.argument())) {
+                return direction;
+            }
+        }
+        return null;
+    }
+
+    private List<String> shotIds(Body body, String argument, boolean allowEmpty) {
+        if (body.storyboard() == null) throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.PARAM_INVALID, "尚无分镜");
+        List<String> ids = new ArrayList<>();
+        for (String token : argument.split("[,、\\s]+")) {
+            if (token.isBlank()) continue;
+            Shot shot = body.storyboard().shots().stream()
+                    .filter(item -> item.id().equals(token) || Integer.toString(item.no()).equals(token))
+                    .findFirst().orElseThrow(() -> new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.PARAM_INVALID, "找不到镜头 " + token));
+            if (!ids.contains(shot.id())) ids.add(shot.id());
+        }
+        if (ids.isEmpty() && !allowEmpty) throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.PARAM_INVALID, "请指定镜头序号或 ID");
+        return ids;
+    }
+
+    private String directions(Outline outline) {
+        StringBuilder text = new StringBuilder("已整理出以下方向。回复「确认方向 1」或方向 ID 后才会写剧本。\n");
+        int index = 1;
+        for (Direction direction : outline.directions()) {
+            text.append('\n').append(index++).append(". ").append(direction.title()).append("（").append(direction.id()).append("）\n");
+            text.append("角度：").append(nullToEmpty(direction.angle())).append('\n');
+            text.append("核心：").append(nullToEmpty(direction.keyMessage())).append('\n');
+            if (direction.beats() != null && !direction.beats().isEmpty()) text.append("节拍：").append(String.join("、", direction.beats())).append('\n');
+            if (direction.reviewNotes() != null && !direction.reviewNotes().isEmpty()) text.append("待核实：").append(String.join("、", direction.reviewNotes())).append('\n');
+        }
+        return text.toString();
+    }
+
+    private String shots(Body body) {
+        if (body.storyboard() == null) return "分镜结果为空。";
+        StringBuilder text = new StringBuilder(body.storyboard().title() == null ? "" : body.storyboard().title());
+        for (Shot shot : body.storyboard().shots()) {
+            text.append("\n").append(shot.no()).append(". ").append(shot.id()).append(" ").append(nullToEmpty(shot.visual()));
+            if (shot.narration() != null && !shot.narration().isBlank()) text.append(" 旁白：").append(shot.narration());
+        }
+        return text.toString();
+    }
+
+    private void save(long sessionId, String phase, Brief brief, Long brainstormId, Long creationId, Long projectId, String pendingKind, Long pendingRunId) {
+        String briefJson = encode(brief);
+        Integer count = db.queryForObject("SELECT COUNT(*) FROM toolbox_chat_workspaces WHERE session_id=?", Integer.class, sessionId);
+        if (count != null && count > 0) {
+            db.update("""
+                    UPDATE toolbox_chat_workspaces SET phase=?, brief_json=?, brainstorm_draft_id=?, creation_draft_id=?, project_id=?,
+                    pending_kind=?, pending_run_id=?, updated_at=CURRENT_TIMESTAMP WHERE session_id=?
+                    """, phase, briefJson, brainstormId, creationId, projectId, pendingKind, pendingRunId, sessionId);
+        } else {
+            db.update("""
+                    INSERT INTO toolbox_chat_workspaces(session_id,phase,brief_json,brainstorm_draft_id,creation_draft_id,project_id,pending_kind,pending_run_id)
+                    VALUES(?,?,?,?,?,?,?,?)
+                    """, sessionId, phase, briefJson, brainstormId, creationId, projectId, pendingKind, pendingRunId);
+        }
+    }
+
+    private Workspace load(long sessionId) {
+        var rows = db.queryForList("SELECT * FROM toolbox_chat_workspaces WHERE session_id=?", sessionId);
+        if (rows.isEmpty()) return null;
+        var row = rows.get(0);
+        return new Workspace(String.valueOf(row.get("phase")), number(row.get("brainstorm_draft_id")),
+                number(row.get("creation_draft_id")), number(row.get("project_id")));
+    }
+
+    private Long brainstormJob(long runId, long draftId) {
+        try {
+            var rows = db.queryForList("SELECT job_id FROM brainstorm_runs WHERE id=? AND draft_id=?", runId, draftId);
+            if (rows.isEmpty() || rows.get(0).get("job_id") == null) return null;
+            return ((Number) rows.get(0).get("job_id")).longValue();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private void complete(long messageId, String content, String summary) {
+        db.update("UPDATE toolbox_chat_messages SET status='SUCCEEDED', content=?, error_message=NULL, context_summary=? WHERE id=? AND status IN ('PENDING','RUNNING')",
+                content, clip(summary, 180), messageId);
+    }
+
+    private void fail(long messageId, long sessionId, String reason) {
+        db.update("UPDATE toolbox_chat_messages SET status='FAILED', error_message=?, context_summary=? WHERE id=? AND status IN ('PENDING','RUNNING')",
+                clip(reason, 400), "创作没有完成", messageId);
+        db.update("UPDATE toolbox_chat_workspaces SET phase='IDLE', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", sessionId);
+    }
+
+    private Handled pending(String content, Long jobId, String stage, String summary) {
+        return new Handled(content, "PENDING", jobId, clip(summary, 180), "TEXT", stage);
+    }
+
+    private Handled done(String content, String stage) {
+        return new Handled(content, "SUCCEEDED", null, clip(content, 180), "TEXT", stage);
+    }
+
+    private String hint(String phase) {
+        return switch (phase) {
+            case "OUTLINE_RUNNING" -> "正在整理故事方向。";
+            case "AWAIT_DIRECTION" -> "回复「确认方向 1」或方向 ID。";
+            case "SCRIPT_RUNNING" -> "正在写剧本。";
+            case "AWAIT_SCRIPT" -> "回复「确认剧本」，或直接发送修改意见。";
+            case "BOARD_RUNNING", "PARTIAL_RUNNING" -> "正在处理分镜。";
+            case "AWAIT_BOARD" -> "回复「确认分镜」，或锁定、重生成指定镜头。";
+            case "READY" -> "可以导出六 Sheet Excel，或建立项目后进入分镜编辑器。";
+            default -> "可以从题材、创作简报或一句故事想法开始。";
+        };
+    }
+
+    private String encode(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (Exception error) { throw new IllegalStateException("创作简报保存失败", error); }
+    }
+
+    private static Long number(Object value) { return value == null ? null : ((Number) value).longValue(); }
+    private static String nullToEmpty(String value) { return value == null ? "" : value; }
+    private static String clip(String value, int max) {
+        if (value == null) return "";
+        String text = value.replace('\n', ' ').trim();
+        return text.length() <= max ? text : text.substring(0, max);
+    }
+
+    private record Workspace(String phase, Long brainstormId, Long creationId, Long projectId) {}
+}

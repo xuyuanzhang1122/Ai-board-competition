@@ -95,7 +95,7 @@ function PromptPage({ token }: { token: string }) {
     )
   }
   const stages = [
-    ...new Set(['BRAINSTORM', 'SCRIPT', 'STORYBOARD', ...records.map((row) => row.stage)]),
+    ...new Set(['CHAT_SYSTEM', 'CHAT_ROUTE', 'BRAINSTORM', 'SCRIPT', 'STORYBOARD', ...records.map((row) => row.stage)]),
   ]
   return (
     <div>

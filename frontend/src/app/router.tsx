@@ -33,20 +33,8 @@ export const router = createBrowserRouter([
               return { Component: HomePage }
             },
           },
-          {
-            path: 'brainstorm/:id?',
-            lazy: async () => {
-              const { BrainstormPage } = await import('@/features/brainstorm/BrainstormPage')
-              return { Component: BrainstormPage }
-            },
-          },
-          {
-            path: 'creation/:id?',
-            lazy: async () => {
-              const { CreationPage } = await import('@/features/creation/CreationPage')
-              return { Component: CreationPage }
-            },
-          },
+          { path: 'brainstorm/:id?', element: <Navigate replace to="/toolbox" /> },
+          { path: 'creation/:id?', element: <Navigate replace to="/toolbox" /> },
           {
             path: 'toolbox/:id?',
             lazy: async () => {

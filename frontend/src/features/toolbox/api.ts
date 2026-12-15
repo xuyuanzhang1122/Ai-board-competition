@@ -20,9 +20,17 @@ export interface ChatMessage {
   status: MessageStatus
   type: MessageType
 }
+export interface ChatWorkspace {
+  brainstormDraftId: number | null
+  creationDraftId: number | null
+  hint: string
+  phase: string
+  projectId: number | null
+}
 export interface SessionDetail {
   messages: ChatMessage[]
   session: ChatSession
+  workspace?: ChatWorkspace | null
 }
 export interface SendCommand {
   aspectRatio?: string
@@ -55,5 +63,8 @@ export const toolboxApi = {
   },
   deleteSession(id: number): Promise<void> {
     return api.delete(`${base}/sessions/${id}`)
+  },
+  exportStoryboard(id: number): Promise<Blob> {
+    return api.get(`${base}/sessions/${id}/export`, { responseType: 'blob' })
   },
 }

@@ -21,6 +21,11 @@ describe('server-owned toolbox API', () => {
     await toolboxApi.sendMessage(4, command)
     expect(http.post).toHaveBeenCalledWith('/toolbox/chat/sessions/4/messages', command)
   })
+  it('downloads the conversation storyboard workbook', async () => {
+    http.get.mockResolvedValue(new Blob(['xlsx']))
+    await toolboxApi.exportStoryboard(4)
+    expect(http.get).toHaveBeenCalledWith('/toolbox/chat/sessions/4/export', { responseType: 'blob' })
+  })
   it('only cancels through an explicit assistant message action', async () => {
     await toolboxApi.cancelMessage(8)
     expect(http.post).toHaveBeenCalledWith('/toolbox/chat/messages/8/cancel')

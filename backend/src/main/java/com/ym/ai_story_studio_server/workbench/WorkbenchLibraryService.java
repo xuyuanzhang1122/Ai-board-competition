@@ -261,6 +261,8 @@ public class WorkbenchLibraryService {
 
     private void validateVariables(String stage, String variables) {
         Set<String> allowed = switch (stage) {
+            case "CHAT_SYSTEM" -> Set.of("context");
+            case "CHAT_ROUTE" -> Set.of("message", "context", "attachmentNote");
             case "SCRIPT", "STORYBOARD" -> Set.of("brief", "confirmedScript");
             case "STORYBOARD_PARTIAL" -> Set.of("brief", "confirmedScript", "storyboard", "shotIds", "lockedShotIds", "instruction");
             case "BRAINSTORM" -> Set.of("brief", "sources", "evidence");

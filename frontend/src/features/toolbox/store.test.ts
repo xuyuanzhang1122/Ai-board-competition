@@ -30,6 +30,7 @@ function setup() {
     }),
     cancelMessage: vi.fn(),
     deleteSession: vi.fn(),
+    exportStoryboard: vi.fn(),
   }
   return { api, store: createChatStore(api, () => 'one-request-id') }
 }
@@ -63,12 +64,14 @@ describe('server-owned conversation state', () => {
     expect(store.getState().activeId).toBeNull()
     expect(api.cancelMessage).not.toHaveBeenCalled()
   })
-  it('refuses media submission while account capability is unavailable', async () => {
+  it('sends drawing wording as text so the server can choose the reply', async () => {
     const { api, store } = setup()
     await store.getState().open(7)
-    await store.getState().send('picture', 'unknown', 'IMAGE')
-    expect(api.sendMessage).not.toHaveBeenCalled()
-    expect(store.getState().error).toContain('暂未开放')
+    await store.getState().send('画一张蓬莱海岸', 'catalog-model')
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ type: 'TEXT', content: '画一张蓬莱海岸' }),
+    )
   })
 })
 

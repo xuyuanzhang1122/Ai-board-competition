@@ -233,11 +233,51 @@
   margin: 12px 12px 0;
   text-align: center;
 }
+.toolbox-empty-lead {
+  margin: 0 0 8px;
+  color: #8a8f98;
+  font-size: 14px;
+  line-height: 1.6;
+}
 .toolbox-suggestions {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin: 25px 10px 0;
+}
+.toolbox-suggestions p {
+  margin: 0;
+  color: #98a2b3;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.toolbox-suggestions strong {
+  display: block;
+  color: #52667a;
+  font-weight: 650;
+}
+.toolbox-stage-actions {
+  margin: 0 0 10px;
+  color: #667085;
+  font-size: 13px;
+}
+.toolbox-stage-actions p {
+  margin: 0 0 8px;
+}
+.toolbox-stage-actions div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.toolbox-stage-actions button,
+.toolbox-stage-actions a {
+  border: 1px solid #e4e7ec;
+  border-radius: 999px;
+  background: #fff;
+  color: #475467;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-decoration: none;
 }
 .toolbox-suggestions button {
   width: fit-content;

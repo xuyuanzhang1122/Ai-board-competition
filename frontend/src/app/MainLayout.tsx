@@ -7,8 +7,6 @@ import {
   Home,
   LogOut,
   MessagesSquare,
-  PenLine,
-  Sparkles,
   Upload,
   Users,
   WalletCards,
@@ -18,25 +16,20 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import logo from '@/assets/logo.svg'
 import { cn } from '@/lib/utils'
+import { WORKSPACE_NAV } from '@/app/workspace-nav'
 import { BRANDING } from '@/shared/constants/config'
 import { FEATURE_FLAGS, type FeatureKey } from '@/shared/constants/features'
 import { notify } from '@/shared/feedback/feedback'
 import { useUserStore } from '@/shared/store/user'
 
-const NAV: {
-  icon: ComponentType<{ className?: string; size?: number }>
-  key: FeatureKey
-  label: string
-  to: string
-}[] = [
-  { icon: Home, key: 'home', label: '首页', to: '/home' },
-  { icon: PenLine, key: 'creation', label: '落笔生辉', to: '/creation' },
-  { icon: Sparkles, key: 'toolbox', label: '头脑风暴', to: '/brainstorm' },
-  { icon: MessagesSquare, key: 'toolbox', label: '文字对话与历史', to: '/toolbox' },
-  { icon: WalletCards, key: 'wallet', label: '钱包', to: '/wallet' },
-  { icon: CircleDollarSign, key: 'recharge', label: '充值', to: '/recharge' },
-  { icon: Users, key: 'invite', label: '邀请', to: '/invite' },
-]
+const NAV_ICONS: Record<FeatureKey, ComponentType<{ className?: string; size?: number }>> = {
+  home: Home,
+  creation: MessagesSquare,
+  toolbox: MessagesSquare,
+  wallet: WalletCards,
+  recharge: CircleDollarSign,
+  invite: Users,
+}
 
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024
 
@@ -125,8 +118,8 @@ export function MainLayout() {
 
         <div className="workspace-nav-heading px-5 pb-2 pt-5 text-[11px] font-semibold">创作空间</div>
         <nav aria-label="创作空间" className="workspace-nav flex flex-col gap-1.5 px-3">
-          {NAV.filter((item) => FEATURE_FLAGS[item.key]).map((item) => {
-            const Icon = item.icon
+          {WORKSPACE_NAV.filter((item) => FEATURE_FLAGS[item.key]).map((item) => {
+            const Icon = NAV_ICONS[item.key]
             return (
               <NavLink
                 key={item.to}

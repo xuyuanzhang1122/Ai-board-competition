@@ -22,11 +22,15 @@ import { modelApi } from '@/features/editor/model-api'
 import { useUserStore } from '@/shared/store/user'
 import type { ModelVO } from '@/shared/types/api'
 
+import { STORY_TOPICS } from '@/features/creation/topics'
+
+import { toolboxApi } from './api'
 import { ChatComposer } from './components/ChatComposer'
 import { ConversationMessage } from './components/ChatMessage'
 import { getComposerError } from './composer-validation'
 import { applyToolboxTitle } from './page-title'
 import { chatStore, isActiveTask } from './store'
+import { BLANK_BRIEF, topicConversationPrompt } from './topic-prompts'
 
 export function ToolboxPage() {
   useEffect(() => applyToolboxTitle(document), [])
@@ -116,30 +120,30 @@ export function ToolboxPage() {
     setContent('')
     setHistoryOpen(false)
   }
-  const send = async () => {
+  const send = async (draft = content) => {
+    if (draft !== content) setContent(draft)
     if (
       creating ||
       state.sending ||
       state.pending ||
       activeTasks ||
-      !content.trim() ||
+      !draft.trim() ||
       !model ||
       account === null ||
       state.account !== account ||
       !!modelError ||
-      !!getComposerError(content) ||
+      !!getComposerError(draft) ||
       !availableModels.some((item) => item.code === model)
     )
       return
-    const sentContent = content
     setCreating(true)
     try {
-      const id = await chatStore.getState().ensureSession(content)
+      const id = await chatStore.getState().ensureSession(draft)
       if (chatStore.getState().account !== account) return
       setParams({ session: String(id) }, { replace: sessionId === null })
-      const accepted = await chatStore.getState().send(content, model)
+      const accepted = await chatStore.getState().send(draft, model)
       if (accepted && chatStore.getState().activeId === id)
-        setContent((previous) => (previous === sentContent ? '' : previous))
+        setContent((previous) => (previous === draft ? '' : previous))
     } catch (error) {
       if (chatStore.getState().account === account)
         chatStore.setState({
@@ -149,6 +153,47 @@ export function ToolboxPage() {
       if (chatStore.getState().account === account) setCreating(false)
     }
   }
+  const downloadStoryboard = async () => {
+    if (state.activeId === null) return
+    try {
+      const blob = await toolboxApi.exportStoryboard(state.activeId)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `storyboard-${state.activeId}.xlsx`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      chatStore.setState({ error: error instanceof Error ? error.message : '分镜表导出失败' })
+    }
+  }
+  const stageActions = state.workspace && state.workspace.phase !== 'IDLE' ? (
+    <div className="toolbox-stage-actions">
+      <p>{state.workspace.hint}</p>
+      <div>
+        {state.workspace.phase === 'AWAIT_DIRECTION' && ['确认方向 1', '确认方向 2', '确认方向 3'].map((label) => (
+          <button key={label} type="button" onClick={() => setContent(label)}>{label}</button>
+        ))}
+        {state.workspace.phase === 'AWAIT_SCRIPT' && (
+          <button type="button" onClick={() => setContent('确认剧本')}>确认剧本</button>
+        )}
+        {state.workspace.phase === 'AWAIT_BOARD' && (
+          <>
+            <button type="button" onClick={() => setContent('确认分镜')}>确认分镜</button>
+            <button type="button" onClick={() => setContent('锁定镜头 1')}>锁定镜头 1</button>
+            <button type="button" onClick={() => setContent('重生成镜头 1：')}>重生成镜头</button>
+          </>
+        )}
+        {state.workspace.phase === 'READY' && (
+          <>
+            <button type="button" onClick={() => void downloadStoryboard()}>下载六 Sheet 分镜表</button>
+            <button type="button" onClick={() => setContent('建立项目')}>建立项目</button>
+            {state.workspace.projectId ? <Link to={`/editor/${state.workspace.projectId}`}>打开分镜编辑器</Link> : null}
+          </>
+        )}
+      </div>
+    </div>
+  ) : null
   const composer = (
     <ChatComposer
       busy={creating || state.sending}
@@ -307,7 +352,8 @@ export function ToolboxPage() {
               </div>
             </div>
             <footer className="toolbox-footer">
-              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。</p>
+              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。出图未接通时只会给出画面提示词。</p>
+              {stageActions}
               {composer}
               <p className="toolbox-competition-note">
                 本版本仅供参赛展示与评审使用，非正式商业版本
@@ -318,19 +364,23 @@ export function ToolboxPage() {
           <section className="toolbox-empty">
             <div className="toolbox-empty-content">
               <h1>今天想聊点什么？</h1>
+              <p className="toolbox-empty-lead">一条消息即可写旁白、整理方向或提出画面。受众、渠道和目标可以留空。出图未开放时会返回可复制的画面提示词。</p>
               {composer}
               <div className="toolbox-suggestions">
-                <button onClick={() => setContent('帮我把一个创意整理成完整的故事大纲')}>
-                  <BookOpen size={18} />
-                  把一个灵感，变成故事大纲
-                </button>
-                <button onClick={() => setContent('和我一起构思一个有记忆点的角色')}>
-                  <MessageSquare size={18} />
-                  一起构思一个有记忆点的角色
-                </button>
-                <button onClick={() => setContent('帮我润色文案，让表达更清晰生动')}>
+                <p>烟台题材</p>
+                {STORY_TOPICS.map((topic) => (
+                  <button key={topic.id} type="button" onClick={() => void send(topicConversationPrompt(topic))}>
+                    <BookOpen size={18} />
+                    <span><strong>{topic.title}</strong>{topic.summary}</span>
+                  </button>
+                ))}
+                <button type="button" onClick={() => setContent(BLANK_BRIEF)}>
                   <Sparkles size={18} />
-                  让文字更清晰，让创意更生动
+                  <span><strong>选填简报</strong>受众、渠道和目标可以留空</span>
+                </button>
+                <button type="button" onClick={() => setContent('帮我写一段旁白')}>
+                  <MessageSquare size={18} />
+                  <span><strong>写一段旁白</strong>只生成文字，不会出图</span>
                 </button>
               </div>
             </div>
