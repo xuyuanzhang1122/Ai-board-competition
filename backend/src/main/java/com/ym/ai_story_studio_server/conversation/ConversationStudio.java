@@ -86,7 +86,10 @@ public class ConversationStudio {
     public WorkspaceView view(long sessionId) {
         Workspace workspace = load(sessionId);
         if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "请点选一个已准备的标题。", null, List.of());
-        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hint(workspace.phase), workspace.topic(), options(workspace.phase, workspace.topic()));
+        String hintText = "IDLE".equals(workspace.phase) && workspace.topic() != null
+                ? "已选定标题，可以生成这个标题的画面或短视频。"
+                : hint(workspace.phase);
+        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hintText, workspace.topic(), options(workspace.phase, workspace.topic()));
     }
 
     public String topicId(long sessionId) {
@@ -95,7 +98,13 @@ public class ConversationStudio {
     }
 
     public Handled beginPreparedTopic(long sessionId, String topicId, String model) {
-        Handled handled = startOutline(sessionId, GuideTopics.brief(topicId), model);
+        Brief brief = GuideTopics.brief(topicId);
+        if (model == null || model.isBlank()) {
+            save(sessionId, "IDLE", brief, null, null, null, null, null);
+            db.update("UPDATE toolbox_chat_workspaces SET guide_topic=? WHERE session_id=?", topicId, sessionId);
+            return done("已选定标题《" + GuideTopics.title(topicId) + "》。当前未配置文字模型，暂不生成故事方向；可以直接点选下方按钮生成这个标题的画面或短视频。", "BRAINSTORM");
+        }
+        Handled handled = startOutline(sessionId, brief, model);
         db.update("UPDATE toolbox_chat_workspaces SET guide_topic=? WHERE session_id=?", topicId, sessionId);
         return handled;
     }
@@ -103,6 +112,10 @@ public class ConversationStudio {
     public Handled applyGuide(long sessionId, GuideStep step, String model) {
         Workspace workspace = load(sessionId);
         if (workspace == null || workspace.topic() == null) return done("请先点选一个已准备的标题。", "CHAT");
+        boolean needsTextModel = "direction".equals(step.kind()) || "script".equals(step.kind()) || "partial".equals(step.kind());
+        if (needsTextModel && (model == null || model.isBlank())) {
+            return done("当前未配置文字模型，无法执行该文字步骤；仍可生成这个标题的画面或短视频。", "CHAT");
+        }
         return switch (step.kind()) {
             case "direction" -> confirmDirection(sessionId, workspace, new ConversationCommands.Command(ConversationCommands.Kind.CONFIRM_DIRECTION, step.argument(), Integer.parseInt(step.argument())), model);
             case "script" -> confirmScript(sessionId, workspace, model);

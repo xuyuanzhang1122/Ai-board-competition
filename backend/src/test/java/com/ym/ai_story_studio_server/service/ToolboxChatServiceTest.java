@@ -181,4 +181,39 @@ class ToolboxChatServiceTest {
         chat.cancel(live);
         verify(studio).onCanceled(id);
     }
+
+    @Test void cancelingPendingMediaNotifiesGuideMediaService() {
+        long id = chat.createSession(null).id();
+        db.update("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,delivery) VALUES(?,'vid','ASSISTANT','VIDEO','生成中','','PENDING','MEDIA_LIVE')", id);
+        long mediaId = db.queryForObject("SELECT id FROM toolbox_chat_messages WHERE client_request_id='vid'", Long.class);
+        chat.cancel(mediaId);
+        verify(guide).cancelMedia(mediaId);
+        assertThat(db.queryForObject("SELECT status FROM toolbox_chat_messages WHERE id=?", String.class, mediaId)).isEqualTo("CANCELED");
+    }
+
+    @Test void guidedModeTopicAndMediaWorkWithoutTextModelAndRunImageOutsideTransaction() {
+        when(guide.enabled()).thenReturn(true);
+        when(studio.beginPreparedTopic(anyLong(), eq("eight-immortals"), eq("")))
+                .thenReturn(new ConversationStudio.Handled("已选定标题《八仙过海》", "SUCCEEDED", null, "已选定", "TEXT", "BRAINSTORM"));
+        when(studio.topicId(anyLong())).thenReturn("eight-immortals");
+        when(guide.prepareMedia(anyLong(), eq(GuideStep.parse("guide:image"))))
+                .thenReturn(new ConversationStudio.Handled("正在生成画面", "PENDING", null, "生成中", "IMAGE", "IMAGE", "IMAGE", null, "MEDIA_LIVE", null));
+        doAnswer(invocation -> {
+            long msgId = invocation.getArgument(0);
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            db.update("UPDATE toolbox_chat_messages SET status='SUCCEEDED', content='现场生成', result_url='/uploads/assets/a.png' WHERE id=?", msgId);
+            return null;
+        }).when(guide).executeImageTask(anyLong());
+
+        long id = chat.createSession("八仙过海").id();
+        var topicRes = chat.send(id, new ChatSendRequest("pick-topic", "TEXT", "", "guide:topic:eight-immortals", null));
+        assertThat(topicRes.assistantMessage().status()).isEqualTo("SUCCEEDED");
+
+        var imageRes = chat.send(id, new ChatSendRequest("gen-img", "TEXT", "", "guide:image", null));
+        assertThat(imageRes.assistantMessage().status()).isEqualTo("SUCCEEDED");
+        assertThat(imageRes.assistantMessage().resultUrl()).isEqualTo("/uploads/assets/a.png");
+        verify(guide).enqueueMedia(eq(imageRes.assistantMessage().id()), eq(id), eq("eight-immortals"), eq("image"));
+        verify(guide).executeImageTask(imageRes.assistantMessage().id());
+        verifyNoInteractions(text);
+    }
 }

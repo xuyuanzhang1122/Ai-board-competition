@@ -74,6 +74,22 @@ describe('server-owned conversation state', () => {
       expect.objectContaining({ type: 'TEXT', content: '画一张蓬莱海岸' }),
     )
   })
+  it('allows guided topic and media tokens without a text model while still requiring a model for free text', async () => {
+    const { api, store } = setup()
+    await store.getState().open(7)
+    expect(await store.getState().send('普通自由输入', '')).toBe(false)
+    expect(api.sendMessage).not.toHaveBeenCalled()
+    expect(await store.getState().send('guide:topic:eight-immortals', '')).toBe(true)
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ content: 'guide:topic:eight-immortals', model: '' }),
+    )
+    expect(await store.getState().send('guide:image', '')).toBe(true)
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ content: 'guide:image', model: '' }),
+    )
+  })
 })
 
 describe('reload and server refresh', () => {

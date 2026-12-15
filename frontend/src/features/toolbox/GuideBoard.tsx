@@ -33,10 +33,16 @@ function latest(messages: ChatMessage[], includes: string): string {
   return found?.content ?? ''
 }
 
+function needsTextModel(token: string): boolean {
+  return token.startsWith('guide:direction:') || token === 'guide:script' || token.startsWith('guide:partial:')
+}
+
 export function GuideBoard({
   busy,
+  hasTextModel = true,
   messages,
   modelSelect,
+  onCancel,
   onChoose,
   options,
   phase,
@@ -44,8 +50,10 @@ export function GuideBoard({
   topic,
 }: {
   busy: boolean
+  hasTextModel?: boolean
   messages: ChatMessage[]
   modelSelect: ReactNode
+  onCancel?: (id: number) => void
   onChoose: (token: string) => void
   options: GuideOption[]
   phase?: string
@@ -104,7 +112,12 @@ export function GuideBoard({
                 <img alt={image.content || '画面结果'} src={image.resultUrl} />
               </>
             ) : (
-              <p>没有画面。智谱密钥未配置，这个标题也没有已保存的预生成素材。这里不会用色块冒充结果。</p>
+              <>
+                <p>{image?.content || '还没有生成画面。点击下方「生成这个标题的画面」开始生成，这里不会用色块冒充结果。'}</p>
+                {onCancel && image && (image.status === 'PENDING' || image.status === 'RUNNING') && (
+                  <button type="button" onClick={() => onCancel(image.id)}>取消生成</button>
+                )}
+              </>
             )}
           </div>
           <div className="toolbox-media-slot">
@@ -115,7 +128,12 @@ export function GuideBoard({
                 <video controls src={video.resultUrl} />
               </>
             ) : (
-              <p>{video?.content || '没有短视频。智谱密钥未配置，这个标题也没有已保存的预生成素材。'}</p>
+              <>
+                <p>{video?.content || '还没有生成短视频。点击下方「生成这个标题的短视频」开始生成。'}</p>
+                {onCancel && video && (video.status === 'PENDING' || video.status === 'RUNNING') && (
+                  <button type="button" onClick={() => onCancel(video.id)}>取消生成</button>
+                )}
+              </>
             )}
           </div>
         </section>
@@ -124,7 +142,12 @@ export function GuideBoard({
         <p>下一步{current < STEPS.length ? `：${STEPS[current]}` : ''}</p>
         <div>
           {options.map((option) => (
-            <button disabled={busy} key={option.token} type="button" onClick={() => onChoose(option.token)}>
+            <button
+              disabled={busy || (!hasTextModel && needsTextModel(option.token))}
+              key={option.token}
+              type="button"
+              onClick={() => onChoose(option.token)}
+            >
               {option.label || guideLabel(option.token)}
             </button>
           ))}

@@ -86,39 +86,57 @@ public class ToolboxChatService {
     }
 
     public Accepted send(long id, ChatSendRequest request) {
-        return transactions.execute(tx -> {
+        String normalizedModel = request.model() == null ? "" : request.model().trim();
+        ChatSendRequest normalized = new ChatSendRequest(request.clientRequestId(), request.type(), normalizedModel, request.content(), request.aspectRatio());
+        record TxResult(Accepted accepted, Long pendingImageMessageId) {}
+        TxResult result = transactions.execute(tx -> {
             owned(id, true);
-            var previous = db.query("SELECT * FROM toolbox_chat_messages WHERE session_id=? AND client_request_id=? ORDER BY id", MESSAGE, id, request.clientRequestId());
+            var previous = db.query("SELECT * FROM toolbox_chat_messages WHERE session_id=? AND client_request_id=? ORDER BY id", MESSAGE, id, normalized.clientRequestId());
             if (!previous.isEmpty()) {
                 var userMessage = previous.get(0);
-                if (!Objects.equals(userMessage.content(), request.content()) || !Objects.equals(userMessage.model(), request.model()) || !Objects.equals(userMessage.type(), request.type()))
+                if (!Objects.equals(userMessage.content(), normalized.content()) || !Objects.equals(userMessage.model(), normalized.model()) || !Objects.equals(userMessage.type(), normalized.type()))
                     throw new BusinessException(ResultCode.PARAM_INVALID, "请求标识已用于其他消息");
                 long jobId = previous.size() > 1 && previous.get(1).jobId() != null ? previous.get(1).jobId() : 0L;
-                return new Accepted(userMessage, previous.get(1), jobId);
+                return new TxResult(new Accepted(userMessage, previous.get(1), jobId), null);
             }
-            if (request.clientRequestId() == null || !request.clientRequestId().matches("[A-Za-z0-9_-]{1,80}")
-                    || request.content() == null || request.content().isBlank() || request.content().length() > 10000)
+            if (normalized.clientRequestId() == null || !normalized.clientRequestId().matches("[A-Za-z0-9_-]{1,80}")
+                    || normalized.content() == null || normalized.content().isBlank() || normalized.content().length() > 10000)
                 throw new BusinessException(ResultCode.PARAM_INVALID, "消息参数无效");
             if (guide.enabled()) {
-                GuideStep step = GuideStep.parse(request.content());
+                GuideStep step = GuideStep.parse(normalized.content());
                 if (step == null) throw new BusinessException(ResultCode.PARAM_INVALID, GUIDE_REJECTION);
-                synchronizeResults();
+                synchronizeLocalResults();
                 rejectIfBusy(id);
+                if (step.media()) {
+                    ConversationStudio.Handled handled = guide.prepareMedia(id, step);
+                    Accepted accepted = acceptStudio(id, normalized, handled);
+                    Long pendingImageId = null;
+                    if ("PENDING".equals(handled.status())) {
+                        guide.enqueueMedia(accepted.assistantMessage().id(), id, studio.topicId(id), step.kind());
+                        if ("image".equals(step.kind())) {
+                            pendingImageId = accepted.assistantMessage().id();
+                        }
+                    }
+                    return new TxResult(accepted, pendingImageId);
+                }
                 ConversationStudio.Handled handled = "topic".equals(step.kind())
-                        ? studio.beginPreparedTopic(id, step.argument(), request.model())
-                        : step.media() ? guide.media(id, step) : studio.applyGuide(id, step, request.model());
-                Accepted accepted = acceptStudio(id, request, handled);
+                        ? studio.beginPreparedTopic(id, step.argument(), normalized.model())
+                        : studio.applyGuide(id, step, normalized.model());
+                Accepted accepted = acceptStudio(id, normalized, handled);
                 if (handled.providerTaskId() != null) guide.remember(accepted.assistantMessage().id(), id, studio.topicId(id), step.kind(), handled.providerTaskId());
-                return accepted;
+                return new TxResult(accepted, null);
             }
-            synchronizeResults();
+            if (normalized.model().isBlank()) {
+                throw new BusinessException(ResultCode.PARAM_INVALID, "请先选择可用的文字模型");
+            }
+            synchronizeLocalResults();
             rejectIfBusy(id);
             var history = messages(id);
             String context = context(history);
-            var route = router.route(new ConversationRouter.RouteInput(request.model(), request.content(), context, ConversationAttachments.note(request.content())));
-            var handled = studio.accept(id, request.content(), request.model(), route);
-            if (handled.isPresent()) return acceptStudio(id, request, handled.get());
-            if ("IMAGE".equals(route.modality()) || "VIDEO".equals(route.modality())) return acceptMedia(id, request, route);
+            var route = router.route(new ConversationRouter.RouteInput(normalized.model(), normalized.content(), context, ConversationAttachments.note(normalized.content())));
+            var handled = studio.accept(id, normalized.content(), normalized.model(), route);
+            if (handled.isPresent()) return new TxResult(acceptStudio(id, normalized, handled.get()), null);
+            if ("IMAGE".equals(route.modality()) || "VIDEO".equals(route.modality())) return new TxResult(acceptMedia(id, normalized, route), null);
             var turns = new ArrayList<ChatTurn>();
             if (route.systemPrompt() != null && !route.systemPrompt().isBlank()) turns.add(new ChatTurn("system", route.systemPrompt()));
             for (int i = 0; i + 1 < history.size(); i += 2) {
@@ -129,16 +147,21 @@ public class ToolboxChatService {
                     turns.add(new ChatTurn("assistant", contextOf(assistant)));
                 }
             }
-            turns.add(new ChatTurn("user", request.content()));
+            turns.add(new ChatTurn("user", normalized.content()));
             if (turns.size() > 200) throw new BusinessException(ResultCode.PARAM_INVALID, "本会话上下文过长，请创建新对话后继续");
-            var job = text.createQueuedConversationJob(user(), request.model(), turns);
+            var job = text.createQueuedConversationJob(user(), normalized.model(), turns);
             long userId = insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,status,route_modality,route_stage,delivery) VALUES(?,?,'USER',?,?,?,'SUCCEEDED',?,?,'TEXT_JOB')",
-                    id, request.clientRequestId(), request.type(), request.content(), request.model(), route.modality(), route.stage());
+                    id, normalized.clientRequestId(), normalized.type(), normalized.content(), normalized.model(), route.modality(), route.stage());
             long assistantId = insert("INSERT INTO toolbox_chat_messages(session_id,client_request_id,role,type,content,model,job_id,status,route_modality,route_stage,delivery) VALUES(?,?,'ASSISTANT','TEXT','',?,?, 'PENDING',?,?,'TEXT_JOB')",
-                    id, request.clientRequestId(), request.model(), job.getId(), route.modality(), route.stage());
+                    id, normalized.clientRequestId(), normalized.model(), job.getId(), route.modality(), route.stage());
             db.update("UPDATE toolbox_chat_sessions SET updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
-            return new Accepted(message(userId), message(assistantId), job.getId());
+            return new TxResult(new Accepted(message(userId), message(assistantId), job.getId()), null);
         });
+        if (result.pendingImageMessageId() != null) {
+            guide.executeImageTask(result.pendingImageMessageId());
+            return new Accepted(result.accepted().userMessage(), message(result.pendingImageMessageId()), result.accepted().jobId());
+        }
+        return result.accepted();
     }
 
     private Accepted acceptMedia(long id, ChatSendRequest request, ConversationRouter.Route route) {
@@ -176,6 +199,7 @@ public class ToolboxChatService {
             if (current.jobId() != null) db.update("UPDATE jobs SET status='CANCELED',finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'", current.jobId());
             int changed = db.update("UPDATE toolbox_chat_messages SET status='CANCELED',error_message='已停止显示；已受理的上游调用可能继续执行' WHERE id=? AND status IN ('PENDING','RUNNING')", messageId);
             if ("STUDIO".equals(delivery) && changed == 1) studio.onCanceled(session);
+            if ("MEDIA_LIVE".equals(delivery) && changed == 1) guide.cancelMedia(messageId);
             return message(messageId);
         });
     }
@@ -209,6 +233,11 @@ public class ToolboxChatService {
     }
 
     public void synchronizeResults() {
+        synchronizeLocalResults();
+        if (guide.enabled()) guide.synchronize();
+    }
+
+    private void synchronizeLocalResults() {
         var rows = db.query("""
                 SELECT m.id,j.status,j.meta_json,j.error_message,j.result_url FROM toolbox_chat_messages m
                 JOIN jobs j ON m.job_id=j.id
@@ -233,7 +262,6 @@ public class ToolboxChatService {
                     state, content, row.get("error_message"), row.get("result_url"), row.get("id"));
         }
         studio.synchronize();
-        if (guide.enabled()) guide.synchronize();
     }
 
     private void rejectIfBusy(long id) {

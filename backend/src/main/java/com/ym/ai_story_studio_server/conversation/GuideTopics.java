@@ -37,11 +37,32 @@ public final class GuideTopics {
         };
     }
 
-    public static String visualPrompt(String id) {
+    public static String title(String id) {
         return switch (id) {
-            case "eight-immortals" -> "蓬莱海岸，清晨薄雾，八仙群像在浪头各显本领，国风奇幻，构图清晰，不要字幕、水印或画外文字。";
-            case "qi-jiguang" -> "蓬莱水城海防，海风与号令，年轻士兵重新列队守望海岸，历史艺术演绎，自然光，不要字幕或水印。";
-            case "su-shi" -> "登州海面，海雾中隐现楼影，一位文人临海远望，诗意留白，不要字幕、水印或现代景物。";
+            case "eight-immortals" -> "八仙过海";
+            case "qi-jiguang" -> "戚继光·蓬莱练兵";
+            case "su-shi" -> "苏轼·登州海市";
+            default -> throw new BusinessException(ResultCode.PARAM_INVALID, "没有这个已准备的标题");
+        };
+    }
+
+    public static String visualPrompt(String id) {
+        return visualPrompt(id, false);
+    }
+
+    public static String visualPrompt(String id, boolean video) {
+        if (video) {
+            return switch (id) {
+                case "eight-immortals" -> "八仙过海：中国传统神话场景。波涛汹涌的东海海面上，八位中国古代神仙——汉钟离摇着芭蕉扇、张果老倒骑毛驴、韩湘子吹玉笛、铁拐李拄铁拐背葫芦、吕洞宾背宝剑、何仙姑手持荷花、蓝采和提花篮、曹国舅持玉板——各持法宝，踏着各自的法器在翻滚的海浪上前行，衣袂随风飘动，浪花飞溅。镜头缓慢横移，中国传统工笔画、国风动画风格。";
+                case "qi-jiguang" -> "明代历史国风场景《戚继光·蓬莱练兵》：山东蓬莱水城海防校场，海风猎猎，旌旗招展。身披铠甲的年轻将领戚继光手按佩剑下达号令，明军水师士兵手持长枪与藤牌整齐变阵操练，远处水城城墙与战船清晰可见，海浪拍岸。镜头缓慢推进，中国风写实动画风格，16:9 横幅，不要字幕或水印。";
+                case "su-shi" -> "北宋诗意国风场景《苏轼·登州海市》：登州蓬莱阁临海高台，身着宋代青袍、头戴东坡巾的文人苏轼临风远望，衣袂轻拂；远处海面云雾缓缓流动，海市蜃楼中的古朴亭台楼阁在薄雾中若隐若现，海鸥掠过海天之间。镜头缓慢横移，宋代青绿山水国风动画风格，诗意留白，16:9 横幅，不要字幕或水印。";
+                default -> throw new BusinessException(ResultCode.PARAM_INVALID, "没有这个已准备的标题");
+            };
+        }
+        return switch (id) {
+            case "eight-immortals" -> "中国传统神话故事《八仙过海》国风插画：八位古代神仙站在汹涌的东海海面上，各自踏着法器过海：汉钟离脚下芭蕉扇、张果老骑着毛驴踩浪、韩湘子踏着玉笛、铁拐李踏着大葫芦、吕洞宾踏着宝剑、何仙姑踏着荷花、蓝采和踏着花篮、曹国舅踏着玉板。一共恰好八个人，各具特征，画面中清楚可见大海与翻滚的浪花。工笔重彩，中国风，细节丰富，16:9 横幅。";
+            case "qi-jiguang" -> "中国明代历史题材国风插画《戚继光·蓬莱练兵》：山东蓬莱水城海岸校场，晨雾海风中，年轻将领戚继光身披明代铠甲、手按佩剑立于高台指挥，台下数十名明军水师士兵身着战袍、手持长枪与藤牌整齐列阵操练，背后可见古水城城墙、战船帆影与蔚蓝渤海海面。工笔写实，中国风，电影光影，细节丰富，16:9 横幅，不要字幕或水印。";
+            case "su-shi" -> "中国宋代诗意国风插画《苏轼·登州海市》：北宋文人苏轼身着青灰宋代官袍、头戴东坡巾，立于山东登州蓬莱阁临海高台之上极目远眺，右手轻扶栏杆、左手执卷；前方苍茫海面上云雾翻涌，海市蜃楼中隐约浮现仙山楼阁与飞檐亭台，远处天水相接、晚霞微染。青绿山水与工笔淡彩结合，宋画意境，诗意留白，16:9 横幅，不要字幕或水印。";
             default -> throw new BusinessException(ResultCode.PARAM_INVALID, "没有这个已准备的标题");
         };
     }

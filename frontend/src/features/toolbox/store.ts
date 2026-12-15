@@ -175,12 +175,14 @@ export function createChatStore(
       return session.id
     },
     async send(content, model) {
-      if (!content.trim() || !model || get().sending || get().pending) return false
+      const trimmed = content.trim()
+      const isGuide = trimmed.startsWith('guide:')
+      if (!trimmed || (!isGuide && !model) || get().sending || get().pending) return false
       const id = get().activeId
       if (id === null) return false
       const pending: PendingSend = {
         sessionId: id,
-        command: { clientRequestId: uuid(), type: 'TEXT', model, content: content.trim() },
+        command: { clientRequestId: uuid(), type: 'TEXT', model: model || '', content: trimmed },
       }
       savePending(pending)
       set({ pending })

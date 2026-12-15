@@ -136,20 +136,24 @@ export function ToolboxPage() {
     setContent('')
     setHistoryOpen(false)
   }
+  const guideStepNeedsTextModel = (token: string) =>
+    token.startsWith('guide:direction:') || token === 'guide:script' || token.startsWith('guide:partial:')
   const send = async (draft = content) => {
     if (draft !== content) setContent(draft)
+    const trimmed = draft.trim()
+    const isGuideDraft = guided && trimmed.startsWith('guide:')
+    const needsTextModel = !isGuideDraft || guideStepNeedsTextModel(trimmed)
+    const hasValidModel = Boolean(model) && !modelError && availableModels.some((item) => item.code === model)
     if (
       creating ||
       state.sending ||
       state.pending ||
       activeTasks ||
-      !draft.trim() ||
-      !model ||
+      !trimmed ||
       account === null ||
       state.account !== account ||
-      !!modelError ||
       !!getComposerError(draft) ||
-      !availableModels.some((item) => item.code === model)
+      (needsTextModel && !hasValidModel)
     )
       return
     setCreating(true)
@@ -159,7 +163,7 @@ export function ToolboxPage() {
       const id = await chatStore.getState().ensureSession(chosen?.title || (draft.startsWith('guide:') ? '指引创作' : draft))
       if (chatStore.getState().account !== account) return
       setParams({ session: String(id) }, { replace: sessionId === null })
-      const accepted = await chatStore.getState().send(draft, model)
+      const accepted = await chatStore.getState().send(draft, hasValidModel ? model : '')
       if (accepted && chatStore.getState().activeId === id)
         setContent((previous) => (previous === draft ? '' : previous))
     } catch (error) {
@@ -199,7 +203,12 @@ export function ToolboxPage() {
       <p>{state.workspace?.hint || '点选已准备的标题。演示不能自由输入、上传附件，或自行要求生成画面和视频。'}</p>
       <div>
         {(state.workspace?.options ?? []).map((option) => (
-          <button disabled={creating || state.sending || activeTasks || !model} key={option.token} type="button" onClick={() => void send(option.token)}>
+          <button
+            disabled={creating || state.sending || activeTasks || (guideStepNeedsTextModel(option.token) && !model)}
+            key={option.token}
+            type="button"
+            onClick={() => void send(option.token)}
+          >
             {option.label}
           </button>
         ))}
@@ -381,13 +390,15 @@ export function ToolboxPage() {
           </div>
         ) : guided && (activeTopic || hasMessages) ? (
           <GuideBoard
-            busy={creating || state.sending || activeTasks || !model}
+            busy={creating || state.sending || activeTasks}
+            hasTextModel={Boolean(model) && !modelError && availableModels.some((item) => item.code === model)}
             messages={state.messages}
             modelSelect={modelSelect}
             options={state.workspace?.options ?? []}
             phase={state.workspace?.phase}
             projectId={state.workspace?.projectId}
             topic={activeTopic}
+            onCancel={(id) => void state.cancel(id)}
             onChoose={(token) => void send(token)}
           />
         ) : hasMessages ? (
@@ -426,7 +437,7 @@ export function ToolboxPage() {
                 <p>{guided ? '已准备的标题' : '烟台题材'}</p>
                 {(guided ? guide?.topics ?? [] : STORY_TOPICS.map((topic) => ({ id: topic.id, title: topic.title, summary: topic.summary, kind: topic.kind }))).map((topic) => (
                   <button
-                    disabled={guided && (!model || creating || state.sending)}
+                    disabled={guided && (creating || state.sending)}
                     key={topic.id}
                     type="button"
                     onClick={() => void send(guided ? `guide:topic:${topic.id}` : topicConversationPrompt(topic as (typeof STORY_TOPICS)[number]))}

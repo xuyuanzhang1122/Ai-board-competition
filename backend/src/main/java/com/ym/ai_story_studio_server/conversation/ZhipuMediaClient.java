@@ -10,7 +10,9 @@ import java.time.Duration;
 import java.util.Map;
 
 /** CogView-3-Flash and CogVideoX-Flash. The key never leaves this client. */
-public final class ZhipuMediaClient {
+public final class ZhipuMediaClient implements GuideMediaProvider {
+    public static final String ID = "ZHIPU";
+    public static final String DISPLAY_NAME = "智谱";
     public static final String IMAGE_MODEL = "cogview-3-flash";
     public static final String VIDEO_MODEL = "cogvideox-flash";
     public static final String BASE = "https://open.bigmodel.cn/api/paas/v4";
@@ -41,7 +43,11 @@ public final class ZhipuMediaClient {
         return new ZhipuMediaClient(apiKey, transport, new ObjectMapper());
     }
 
-    public boolean configured() { return !apiKey.isBlank(); }
+    @Override public String id() { return ID; }
+    @Override public String displayName() { return DISPLAY_NAME; }
+    @Override public String imageModel() { return IMAGE_MODEL; }
+    @Override public String videoModel() { return VIDEO_MODEL; }
+    @Override public boolean configured() { return !apiKey.isBlank(); }
 
     public String imageRequest(String prompt) {
         return write(Map.of("model", IMAGE_MODEL, "prompt", clip(prompt, 1000), "size", "1440x720"));
@@ -74,23 +80,37 @@ public final class ZhipuMediaClient {
         return new VideoPoll(status, url, error);
     }
 
+    @Override
+    public PollResult pollVideo(String taskId) {
+        VideoPoll poll = queryVideo(taskId);
+        String raw = poll.status() == null ? "" : poll.status().trim().toUpperCase();
+        String status = switch (raw) {
+            case "SUCCESS", "SUCCEEDED", "COMPLETED" -> "SUCCEEDED";
+            case "FAIL", "FAILED", "ERROR" -> "FAILED";
+            default -> "PENDING";
+        };
+        return new PollResult(status, poll.url(), poll.error());
+    }
+
     private void requireKey() {
-        if (!configured()) throw new IllegalStateException("智谱密钥未配置");
+        if (!configured()) throw new MediaProviderException(DISPLAY_NAME, 0, false, "智谱密钥未配置");
     }
 
     private String url(String value) {
-        if (value.isBlank() || !value.startsWith("https://")) throw new IllegalStateException("智谱没有返回可用的媒体地址");
+        if (value.isBlank() || !value.startsWith("https://")) {
+            throw new MediaProviderException(DISPLAY_NAME, 0, false, "智谱没有返回可用的媒体地址");
+        }
         return value;
     }
 
     private JsonNode read(String body) {
         try { return json.readTree(body == null ? "" : body); }
-        catch (Exception error) { throw new IllegalStateException("智谱响应无法读取"); }
+        catch (Exception error) { throw new MediaProviderException(DISPLAY_NAME, 0, false, "智谱响应无法读取", error); }
     }
 
     private String write(Object value) {
         try { return json.writeValueAsString(value); }
-        catch (Exception error) { throw new IllegalStateException("智谱请求无法构造"); }
+        catch (Exception error) { throw new MediaProviderException(DISPLAY_NAME, 0, false, "智谱请求无法构造", error); }
     }
 
     private static String clip(String value, int max) {
@@ -107,14 +127,16 @@ public final class ZhipuMediaClient {
             if ("POST".equals(method)) builder.POST(HttpRequest.BodyPublishers.ofString(body));
             else builder.GET();
             HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("智谱接口返回 " + response.statusCode());
+            int code = response.statusCode();
+            if (code < 200 || code >= 300) {
+                throw new MediaProviderException(DISPLAY_NAME, code, MediaProviderException.isTransientStatus(code),
+                        "智谱接口返回 " + code);
             }
             return response.body();
-        } catch (IllegalStateException error) {
+        } catch (MediaProviderException error) {
             throw error;
         } catch (Exception error) {
-            throw new IllegalStateException("智谱接口无法连接");
+            throw new MediaProviderException(DISPLAY_NAME, 0, true, "智谱接口无法连接", error);
         }
     }
 }

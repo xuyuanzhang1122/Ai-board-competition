@@ -25,6 +25,20 @@ public class GuideConversation {
 
     public Handled media(long sessionId, GuideStep step) { return media.respond(sessionId, step); }
 
+    public Handled prepareMedia(long sessionId, GuideStep step) { return media.prepare(sessionId, step); }
+
+    public void enqueueMedia(long messageId, long sessionId, String topicId, String kind) {
+        media.enqueueTask(messageId, sessionId, topicId, "video".equals(kind) ? "VIDEO" : "IMAGE");
+    }
+
+    public void executeImageTask(long messageId) {
+        media.executeImageTask(messageId);
+    }
+
+    public void cancelMedia(long messageId) {
+        media.cancel(messageId);
+    }
+
     public void remember(long messageId, long sessionId, String topicId, String kind, String taskId) {
         media.remember(messageId, sessionId, topicId, "video".equals(kind) ? "VIDEO" : "IMAGE", taskId);
     }
