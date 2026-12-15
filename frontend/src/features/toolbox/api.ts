@@ -24,6 +24,12 @@ export interface GuideOption {
   label: string
   token: string
 }
+export interface GuideAssetIntro {
+  description: string
+  id: string
+  name: string
+  type: 'CHARACTER' | 'PROP' | 'SCENE' | string
+}
 export interface GuideTopic {
   id: string
   kind: string
@@ -36,6 +42,7 @@ export interface GuideCatalog {
   topics: GuideTopic[]
 }
 export interface ChatWorkspace {
+  assets?: GuideAssetIntro[]
   brainstormDraftId: number | null
   creationDraftId: number | null
   hint: string

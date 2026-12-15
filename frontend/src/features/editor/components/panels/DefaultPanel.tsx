@@ -1,8 +1,13 @@
 import { Button, Modal, Segmented } from '@lobehub/ui'
+import { Sparkles } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { useMemo, useState } from 'react'
 
+import { notify } from '@/shared/feedback/feedback'
+
+import { useModelConfigStore } from '../../model-config-store'
 import { usePanelManagerStore } from '../../panel-manager-store'
+import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
 import {
   CharacterLibraryModal,
@@ -12,8 +17,10 @@ import {
 import { CharacterTab } from './CharacterTab'
 import {
   createAssetEditPanelData,
+  type DefaultPanelAsset,
   type DefaultPanelAssetType,
   type DefaultPanelTab,
+  isPresetReferenceAsset,
   useDefaultPanelAssets,
 } from './default-panel-assets'
 import { PropTab } from './PropTab'
@@ -88,10 +95,20 @@ export function DefaultPanel({
   const projectId = useEditorStore((state) => state.projectId)
   const props = useEditorStore((state) => state.props)
   const scenes = useEditorStore((state) => state.scenes)
+  const batchGenerateCharacters = useEditorStore((state) => state.batchGenerateCharacters)
+  const batchGenerateProps = useEditorStore((state) => state.batchGenerateProps)
+  const batchGenerateScenes = useEditorStore((state) => state.batchGenerateScenes)
+  const generateCharacterImage = useEditorStore((state) => state.generateCharacterImage)
+  const generatePropImage = useEditorStore((state) => state.generatePropImage)
+  const generateSceneImage = useEditorStore((state) => state.generateSceneImage)
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
+  const characterImageModel = useModelConfigStore((state) => state.characterImageModel)
+  const sceneImageModel = useModelConfigStore((state) => state.sceneImageModel)
   const openPanel = usePanelManagerStore((state) => state.openPanel)
 
   const [activeTab, setActiveTab] = useState<DefaultPanelTab>(initialActiveTab)
   const [openLibrary, setOpenLibrary] = useState<DefaultPanelAssetType | null>(null)
+  const [submittingBatch, setSubmittingBatch] = useState(false)
   const generatingAssetIds = useMemo(() => {
     const generating = {
       characters: new Set<number>(),
@@ -111,13 +128,111 @@ export function DefaultPanel({
   }, [activeJobs])
   const assets = useDefaultPanelAssets({ characters, generatingAssetIds, props, scenes })
 
+  const missingCharacterIds = useMemo(
+    () => characters.filter((item) => !item.thumbnailUrl).map((item) => item.id),
+    [characters],
+  )
+  const missingPropIds = useMemo(
+    () => props.filter((item) => !item.thumbnailUrl).map((item) => item.id),
+    [props],
+  )
+  const missingSceneIds = useMemo(
+    () =>
+      scenes
+        .filter(
+          (item) =>
+            !item.thumbnailUrl ||
+            isPresetReferenceAsset({
+              description: item.finalDescription || item.overrideDescription,
+              imageUrl: item.thumbnailUrl,
+              name: item.displayName || item.librarySceneName,
+            }),
+        )
+        .map((item) => item.id),
+    [scenes],
+  )
+  const totalMissingAssets = missingCharacterIds.length + missingPropIds.length + missingSceneIds.length
+  const anyAssetGenerating =
+    generatingAssetIds.characters.size > 0 ||
+    generatingAssetIds.props.size > 0 ||
+    generatingAssetIds.scenes.size > 0
+
+  const handleGenerateSingleAsset = async (asset: DefaultPanelAsset) => {
+    if (!projectId) return
+    const model =
+      asset.assetType === 'scene'
+        ? sceneImageModel || 'agnes-image-2.5-flash'
+        : characterImageModel || 'agnes-image-2.5-flash'
+    const aspectRatio = asset.assetType === 'scene' ? '16:9' : '1:1'
+    try {
+      if (asset.assetType === 'character') {
+        await generateCharacterImage(asset.id, { aspectRatio, model })
+      } else if (asset.assetType === 'prop') {
+        await generatePropImage(asset.id, { aspectRatio, model })
+      } else {
+        await generateSceneImage(asset.id, { aspectRatio, model })
+      }
+    } catch {
+      // Store already notifies the real failure reason.
+    }
+  }
+
+  const handleBatchGenerateAllMissing = async () => {
+    if (!projectId || totalMissingAssets === 0 || submittingBatch) return
+    setSubmittingBatch(true)
+    const charModel = characterImageModel || 'agnes-image-2.5-flash'
+    const sceneModel = sceneImageModel || 'agnes-image-2.5-flash'
+    let submitted = 0
+    try {
+      if (missingCharacterIds.length > 0) {
+        await batchGenerateCharacters({
+          aspectRatio: '1:1',
+          countPerItem: 1,
+          mode: 'MISSING',
+          model: charModel,
+          targetIds: missingCharacterIds,
+        })
+        submitted += missingCharacterIds.length
+      }
+      if (missingPropIds.length > 0) {
+        await batchGenerateProps({
+          aspectRatio: '1:1',
+          countPerItem: 1,
+          mode: 'MISSING',
+          model: charModel,
+          targetIds: missingPropIds,
+        })
+        submitted += missingPropIds.length
+      }
+      if (missingSceneIds.length > 0) {
+        await batchGenerateScenes({
+          aspectRatio: '16:9',
+          countPerItem: 1,
+          mode: 'ALL',
+          model: sceneModel,
+          targetIds: missingSceneIds,
+        })
+        submitted += missingSceneIds.length
+      }
+      if (submitted > 0) {
+        notify.success(`已提交 ${submitted} 项形象与背景生成任务`)
+      }
+    } catch {
+      // Store already displays the real error reason.
+    } finally {
+      setSubmittingBatch(false)
+    }
+  }
+
   const closeLibrary = () => setOpenLibrary(null)
   const openAssetEditor = (assetType: DefaultPanelAssetType) =>
     openPanel('asset-edit', { assetType })
 
   const commonTabProps = (tab: DefaultPanelTab) => ({
     categories: assets.categories[tab],
+    isGuided,
     onCategoryChange: (categoryId: number | null) => assets.setCategory(tab, categoryId),
+    onGenerateAsset: isGuided ? (asset: DefaultPanelAsset) => void handleGenerateSingleAsset(asset) : undefined,
     onOpenLibrary: () =>
       setOpenLibrary(tab === 'characters' ? 'character' : tab === 'scenes' ? 'scene' : 'prop'),
     onQueryChange: (query: string) => assets.setQuery(tab, query),
@@ -131,6 +246,26 @@ export function DefaultPanel({
 
   return (
     <div className="min-w-0 bg-white">
+      {isGuided ? (
+        <div className="border-b border-sky-200 bg-sky-50/70 p-3">
+          <p className="mb-2 text-xs text-sky-800">
+            {totalMissingAssets > 0
+              ? `引导演示：待按介绍生成 角色 ${missingCharacterIds.length} · 道具 ${missingPropIds.length} · 场景 ${missingSceneIds.length}`
+              : '引导演示：角色、道具与场景形象已全部就绪，可直接生成分镜图与视频。'}
+          </p>
+          <Button
+            block
+            disabled={totalMissingAssets === 0 || submittingBatch || anyAssetGenerating}
+            icon={Sparkles}
+            loading={submittingBatch || anyAssetGenerating}
+            size="small"
+            type="primary"
+            onClick={() => void handleBatchGenerateAllMissing()}
+          >
+            一键生成角色、道具与场景形象
+          </Button>
+        </div>
+      ) : null}
       <div className="border-b border-slate-200 p-3">
         <Segmented
           block

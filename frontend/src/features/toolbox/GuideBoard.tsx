@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
 
-import type { ChatMessage, GuideOption, GuideTopic } from './api'
+import type { ChatMessage, GuideAssetIntro, GuideOption, GuideTopic } from './api'
 import { guideLabel } from './guide-label'
 
 const STEPS = ['选题', '方向', '剧本', '分镜', '画面与视频', '导出'] as const
@@ -87,6 +87,7 @@ function needsTextModel(token: string): boolean {
 }
 
 export function GuideBoard({
+  assets = [],
   busy,
   hasTextModel = true,
   messages,
@@ -98,6 +99,7 @@ export function GuideBoard({
   projectId,
   topic,
 }: {
+  assets?: GuideAssetIntro[]
   busy: boolean
   hasTextModel?: boolean
   messages: ChatMessage[]
@@ -115,6 +117,11 @@ export function GuideBoard({
   const script = sectionState(messages, 'script', 'guide:direction:1')
   const board = sectionState(messages, 'board', 'guide:script')
   const current = stepIndex(phase, Boolean(image?.resultUrl || video?.resultUrl), Boolean(topic))
+  const assetGroups = [
+    { items: assets.filter((item) => item.type === 'CHARACTER'), label: '角色介绍' },
+    { items: assets.filter((item) => item.type === 'PROP'), label: '道具介绍' },
+    { items: assets.filter((item) => item.type === 'SCENE'), label: '场景介绍' },
+  ].filter((group) => group.items.length > 0)
   return (
     <div className="toolbox-guide">
       <ol aria-label="创作步骤" className="toolbox-steps">
@@ -125,6 +132,40 @@ export function GuideBoard({
           </li>
         ))}
       </ol>
+      {phase === 'READY' && assetGroups.length > 0 ? (
+        <section
+          aria-label="角色、道具与场景介绍"
+          className="toolbox-guide-assets"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '12px',
+            border: '1px solid #cbd5e1',
+            background: '#f8fafc',
+            marginBottom: '12px',
+          }}
+        >
+          <h2 style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: 600 }}>角色、道具与场景介绍</h2>
+          <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#475569' }}>
+            以下设定来自已确认的分镜脚本，导入分镜编辑页后将直接用于逐项生成角色形象、道具与场景背景。
+          </p>
+          <div style={{ display: 'grid', gap: '10px' }}>
+            {assetGroups.map((group) => (
+              <div key={group.label}>
+                <h3 style={{ margin: '0 0 6px', fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
+                  {group.label}
+                </h3>
+                <ul style={{ margin: 0, paddingLeft: '18px', display: 'grid', gap: '4px', fontSize: '13px' }}>
+                  {group.items.map((item) => (
+                    <li key={item.id || `${item.type}-${item.name}`}>
+                      <strong>{item.name}</strong>：{item.description}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {phase === 'READY' ? (
         <div
           className="toolbox-handoff-banner"

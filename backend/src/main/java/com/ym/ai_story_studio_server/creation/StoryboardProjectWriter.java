@@ -1,6 +1,7 @@
 package com.ym.ai_story_studio_server.creation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ym.ai_story_studio_server.conversation.GuideTopics;
 import com.ym.ai_story_studio_server.provider.VerifiedMediaModels;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -16,12 +17,98 @@ public class StoryboardProjectWriter {
     private final ObjectMapper json;
     public StoryboardProjectWriter(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}
 
+    /** Shared prepared asset list used by both the guide page introduction and project import. */
+    public static List<Asset> preparedAssets(Body body, String topicId) {
+        if (body == null || body.storyboard() == null || body.storyboard().assets() == null) {
+            return List.of();
+        }
+        List<Asset> result = new ArrayList<>();
+        for (Asset asset : body.storyboard().assets()) {
+            if (asset == null) continue;
+            String name = asset.name() == null || asset.name().isBlank() ? defaultAssetName(asset.type()) : asset.name().trim();
+            String desc = ensureAssetDescription(asset, body, topicId);
+            result.add(new Asset(asset.id(), asset.type(), name, desc));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Guarantees every imported character, prop, and scene has a usable non-empty description. */
+    public static String ensureAssetDescription(Asset asset, Body body, String topicId) {
+        if (asset != null && asset.description() != null && !asset.description().isBlank()) {
+            return asset.description().trim();
+        }
+        String type = asset == null || asset.type() == null ? "" : asset.type().trim().toUpperCase(Locale.ROOT);
+        String name = asset == null || asset.name() == null || asset.name().isBlank()
+                ? defaultAssetName(type) : asset.name().trim();
+        String storyTitle = GuideTopics.titleOrEmpty(topicId);
+        if (storyTitle.isBlank() && body != null && body.storyboard() != null && body.storyboard().title() != null) {
+            storyTitle = body.storyboard().title().trim();
+        }
+        if (storyTitle.isBlank() && body != null && body.brief() != null && body.brief().theme() != null) {
+            storyTitle = body.brief().theme().trim();
+        }
+        String titlePart = storyTitle.isBlank() ? "" : "《" + storyTitle + "》中的";
+        String shotHint = findShotHint(asset == null ? null : asset.id(), type, body);
+        String base = switch (type) {
+            case "CHARACTER" -> titlePart + "角色「" + name + "」";
+            case "PROP" -> titlePart + "关键道具「" + name + "」";
+            case "SCENE" -> titlePart + "场景「" + name + "」";
+            default -> titlePart + "「" + name + "」";
+        };
+        if (!shotHint.isBlank()) {
+            return base + "，" + switch (type) {
+                case "CHARACTER" -> "出场设定与画面表现：" + shotHint;
+                case "PROP" -> "使用情境与外观特点：" + shotHint;
+                case "SCENE" -> "环境与氛围：" + shotHint;
+                default -> shotHint;
+            };
+        }
+        return switch (type) {
+            case "CHARACTER" -> base + "，服饰与神态契合题材背景，形象鲜明。";
+            case "PROP" -> base + "，造型精致且具有辨识度，契合题材设定。";
+            case "SCENE" -> base + "，构图开阔且富有氛围感，展现题材特色环境背景。";
+            default -> base + "，符合题材设定。";
+        };
+    }
+
+    private static String findShotHint(String assetId, String type, Body body) {
+        if (assetId == null || assetId.isBlank() || body == null || body.storyboard() == null || body.storyboard().shots() == null) {
+            return "";
+        }
+        for (Shot shot : body.storyboard().shots()) {
+            if (shot == null || shot.visual() == null || shot.visual().isBlank()) continue;
+            boolean matched = switch (type) {
+                case "CHARACTER" -> shot.characters() != null && shot.characters().contains(assetId);
+                case "PROP" -> shot.props() != null && shot.props().contains(assetId);
+                case "SCENE" -> assetId.equals(shot.scene());
+                default -> false;
+            };
+            if (matched) {
+                String visual = shot.visual().trim();
+                return visual.length() > 80 ? visual.substring(0, 80) : visual;
+            }
+        }
+        return "";
+    }
+
+    private static String defaultAssetName(String type) {
+        if (type == null) return "未命名设定";
+        return switch (type.toUpperCase(Locale.ROOT)) {
+            case "CHARACTER" -> "未命名角色";
+            case "PROP" -> "未命名道具";
+            case "SCENE" -> "未命名场景";
+            default -> "未命名设定";
+        };
+    }
+
     public long create(long user,Body body,String model) {
         return create(user, body, model, null);
     }
 
     public long create(long user,Body body,String model,GuidedImport guidedImport) {
         boolean isGuided = guidedImport != null;
+        String topicId = isGuided && guidedImport.topicId() != null && !guidedImport.topicId().isBlank()
+                ? guidedImport.topicId().trim() : null;
         Map<String, Object> modelConfig = new LinkedHashMap<>();
         modelConfig.put("languageModel", model == null ? "" : model);
         if (isGuided) {
@@ -29,6 +116,9 @@ public class StoryboardProjectWriter {
             modelConfig.put("characterImageModel", VerifiedMediaModels.AGNES_IMAGE);
             modelConfig.put("sceneImageModel", VerifiedMediaModels.AGNES_IMAGE);
             modelConfig.put("videoModel", VerifiedMediaModels.AGNES_VIDEO);
+            if (topicId != null) {
+                modelConfig.put("topicId", topicId);
+            }
         }
         long project;
         if (isGuided) {
@@ -47,33 +137,25 @@ public class StoryboardProjectWriter {
 
         Map<String,Long> ids=new HashMap<>();
         Long fallbackSceneId = null;
-        for(var a:body.storyboard().assets()) {
+        for(var a:preparedAssets(body, topicId)) {
             String table=switch(a.type()){case "CHARACTER"->"project_characters";case "SCENE"->"project_scenes";case "PROP"->"project_props";default->throw StoryboardContract.invalid("资产类型无效");};
-            if ("SCENE".equals(a.type()) && refUrl != null) {
-                String sceneName = presetRef && !a.name().contains("预生成/历史结果")
-                        ? a.name() + "（预生成/历史结果）" : a.name();
-                String sceneDesc = presetRef
-                        ? (a.description() == null ? "" : a.description() + " ") + "[参考图来源：预生成/历史结果]"
-                        : a.description();
-                long sceneId = JdbcIds.insert(db,
-                        "INSERT INTO project_scenes(project_id,display_name,override_description,thumbnail_url) VALUES(?,?,?,?)",
-                        project, sceneName, sceneDesc, refUrl);
-                ids.put(a.id(), sceneId);
-                if (fallbackSceneId == null) fallbackSceneId = sceneId;
-            } else {
-                long assetId = JdbcIds.insert(db,
-                        "INSERT INTO "+table+"(project_id,display_name,override_description) VALUES(?,?,?)",
-                        project, a.name(), a.description());
-                ids.put(a.id(), assetId);
-                if ("SCENE".equals(a.type()) && fallbackSceneId == null) fallbackSceneId = assetId;
-            }
+            // Leave thumbnail_url NULL on import (including scenes) so every character, prop, and scene
+            // can be generated from its own description without being blocked by a copied reference image.
+            long assetId = JdbcIds.insert(db,
+                    "INSERT INTO "+table+"(project_id,display_name,override_description) VALUES(?,?,?)",
+                    project, a.name(), a.description());
+            ids.put(a.id(), assetId);
+            if ("SCENE".equals(a.type()) && fallbackSceneId == null) fallbackSceneId = assetId;
         }
-        if (refUrl != null && fallbackSceneId == null) {
-            String sceneName = (body.storyboard().title() == null ? "主场景" : body.storyboard().title() + " 参考场景")
-                    + (presetRef ? "（预生成/历史结果）" : "");
+        if (fallbackSceneId == null) {
+            String baseTitle = body.storyboard().title() == null || body.storyboard().title().isBlank()
+                    ? (topicId != null ? GuideTopics.titleOrEmpty(topicId) : "主场景")
+                    : body.storyboard().title().trim();
+            String sceneName = baseTitle.isBlank() ? "主场景" : baseTitle + " 主场景";
+            String sceneDesc = ensureAssetDescription(new Asset("S_DEFAULT", "SCENE", sceneName, ""), body, topicId);
             fallbackSceneId = JdbcIds.insert(db,
-                    "INSERT INTO project_scenes(project_id,display_name,override_description,thumbnail_url) VALUES(?,?,?,?)",
-                    project, sceneName, presetRef ? "引导参考图（预生成/历史结果）" : "引导阶段生成的参考场景图", refUrl);
+                    "INSERT INTO project_scenes(project_id,display_name,override_description) VALUES(?,?,?)",
+                    project, sceneName, sceneDesc);
         }
 
         String stylePrefix = isGuided && guidedImport.stylePrefix() != null ? guidedImport.stylePrefix().trim() : "";

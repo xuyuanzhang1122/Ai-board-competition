@@ -5,6 +5,7 @@ import { AssetHoverPreview } from './AssetHoverPreview'
 import { useHoverPreview } from './useHoverPreview'
 
 interface BindingTileProps {
+  badge?: string
   description?: string | null
   imageUrl?: string | null
   name: string
@@ -15,6 +16,7 @@ interface BindingTileProps {
 }
 
 export function BindingTile({
+  badge,
   description,
   imageUrl,
   name,
@@ -56,6 +58,11 @@ export function BindingTile({
         ) : (
           <ImageOff aria-hidden className="size-5 text-slate-300" />
         )}
+        {badge ? (
+          <span className="absolute bottom-0.5 left-0.5 max-w-[92%] truncate rounded bg-amber-900/80 px-1 py-0.5 text-[9px] font-medium leading-none text-amber-50">
+            {badge}
+          </span>
+        ) : null}
         {pending ? <span className="asset-thumb-wiper absolute inset-0" /> : null}
       </button>
       {onRemove ? (

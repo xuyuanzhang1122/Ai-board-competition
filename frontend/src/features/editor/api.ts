@@ -322,6 +322,12 @@ export const generationApi = {
   ): Promise<BatchGenerateResponse> {
     return api.post(`/projects/${projectId}/generate/characters`, request)
   },
+  generatePropsBatch(
+    projectId: number,
+    request: BatchGenerateRequest,
+  ): Promise<BatchGenerateResponse> {
+    return api.post(`/projects/${projectId}/generate/props`, request)
+  },
   generateScenesBatch(
     projectId: number,
     request: BatchGenerateRequest,

@@ -250,4 +250,43 @@ describe('GuideBoard failure and retry states', () => {
     const links = Array.from(container.querySelectorAll('a'))
     expect(links.some((a) => a.getAttribute('href') === '/editor/42')).toBe(true)
   })
+
+  it('renders read-only character, prop, and scene introductions in READY phase before the handoff banner', () => {
+    const onChoose = vi.fn()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <MemoryRouter>
+          <GuideBoard
+            assets={[
+              { id: 'C1', type: 'CHARACTER', name: '苏轼', description: '北宋文人，身着青袍头戴东坡巾' },
+              { id: 'P1', type: 'PROP', name: '毛笔诗卷', description: '临海挥毫所用的狼毫与宣纸' },
+              { id: 'S1', type: 'SCENE', name: '登州蓬莱阁高台', description: '临海高台，远处海市云雾缭绕' },
+            ]}
+            busy={false}
+            hasTextModel={true}
+            messages={[]}
+            modelSelect={null}
+            options={[{ token: 'guide:project', label: '导入分镜编辑页' }]}
+            phase="READY"
+            projectId={null}
+            topic={{ id: 'su-shi', title: '苏轼·登州海市', kind: '诗意改编', summary: '登州海市', materials: '资料' }}
+            onChoose={onChoose}
+          />
+        </MemoryRouter>,
+      )
+    })
+
+    const introSection = container.querySelector('.toolbox-guide-assets')
+    expect(introSection).not.toBeNull()
+    expect(introSection?.textContent).toContain('角色、道具与场景介绍')
+    expect(introSection?.textContent).toContain('苏轼：北宋文人，身着青袍头戴东坡巾')
+    expect(introSection?.textContent).toContain('毛笔诗卷：临海挥毫所用的狼毫与宣纸')
+    expect(introSection?.textContent).toContain('登州蓬莱阁高台：临海高台，远处海市云雾缭绕')
+    // Read-only: no free-typing inputs inside the introduction section
+    expect(introSection?.querySelectorAll('input, textarea').length).toBe(0)
+  })
 })

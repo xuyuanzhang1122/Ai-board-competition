@@ -21,8 +21,10 @@ import {
 
 import { useModelConfigStore } from '../../../model-config-store'
 import type { AssetEditPanelData } from '../../../panel-manager-store'
+import { useProjectStore } from '../../../project-store'
 import { useEditorStore } from '../../../store'
 import { useAvailableModels } from '../../../useAvailableModels'
+import { isPresetReferenceAsset } from '../default-panel-data'
 import { usePanelDraft, usePanelTarget } from '../usePanelTarget'
 import { AssetCustomTab } from './AssetCustomTab'
 import { AssetLocalTab } from './AssetLocalTab'
@@ -64,6 +66,7 @@ export function AssetEditPanel({
   shotId,
 }: AssetEditPanelProps) {
   const projectId = useEditorStore((state) => state.projectId)
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
 
   const assetType: EditableAssetType =
     rawAssetType === 'character' || rawAssetType === 'scene' || rawAssetType === 'prop'
@@ -145,12 +148,20 @@ export function AssetEditPanel({
     assetId,
     assetName,
     assetType,
+    isGuided,
     model: modelCode,
     onCreatedAssetId: handleCreatedAssetId,
     projectId,
     shotId,
   })
   const isGeneratingNow = isGenerating || isRestoredGenerating
+  const isPresetSceneImage =
+    assetType === 'scene' &&
+    isPresetReferenceAsset({
+      description: existingDescription || aiDescription,
+      imageUrl: generatedImageUrl,
+      name: assetName,
+    })
 
   const { history, loadingHistory, loadHistory } = useAssetHistory(
     assetType,
@@ -325,6 +336,11 @@ export function AssetEditPanel({
                   src={generatedImageUrl}
                 />
               </button>
+              {isPresetSceneImage ? (
+                <span className="absolute bottom-3 left-3 rounded bg-amber-900/85 px-2 py-0.5 text-xs font-medium text-amber-50">
+                  预生成/历史结果
+                </span>
+              ) : null}
               <div className="absolute right-3 top-3 flex gap-2 opacity-0 transition-opacity group-hover:opacity-100">
                 <button
                   className="rounded-lg bg-slate-800 p-2 text-white hover:bg-slate-700"
@@ -355,14 +371,16 @@ export function AssetEditPanel({
                 >
                   <Copy className="size-5" />
                 </button>
-                <button
-                  className="rounded-lg bg-slate-800 p-2 text-white hover:bg-slate-700"
-                  title="删除图片"
-                  type="button"
-                  onClick={handleDeleteGeneratedImage}
-                >
-                  <Trash2 className="size-5" />
-                </button>
+                {!isGuided ? (
+                  <button
+                    className="rounded-lg bg-slate-800 p-2 text-white hover:bg-slate-700"
+                    title="删除图片"
+                    type="button"
+                    onClick={handleDeleteGeneratedImage}
+                  >
+                    <Trash2 className="size-5" />
+                  </button>
+                ) : null}
               </div>
             </>
           ) : (
@@ -382,14 +400,16 @@ export function AssetEditPanel({
 
         <div className="mb-4 flex gap-3">
           <button className={tabButtonClass('custom')} type="button" onClick={() => setActiveTab('custom')}>
-            新{typeLabel}
+            {isGuided ? `${typeLabel}介绍` : `新${typeLabel}`}
           </button>
-          <button className={tabButtonClass('local')} type="button" onClick={() => setActiveTab('local')}>
-            本地图片
-          </button>
+          {!isGuided ? (
+            <button className={tabButtonClass('local')} type="button" onClick={() => setActiveTab('local')}>
+              本地图片
+            </button>
+          ) : null}
         </div>
 
-        {activeTab === 'custom' ? (
+        {activeTab === 'custom' || isGuided ? (
           <AssetCustomTab
             aiDescription={aiDescription}
             aspectRatio={aspectRatio}
@@ -417,7 +437,7 @@ export function AssetEditPanel({
           />
         ) : null}
 
-        {activeTab === 'local' ? (
+        {activeTab === 'local' && !isGuided ? (
           <AssetLocalTab
             aiDescription={aiDescription}
             assetId={assetId}

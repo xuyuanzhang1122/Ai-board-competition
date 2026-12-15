@@ -793,6 +793,7 @@ public class MQConsumer {
         
         // 收集所有生成的图片URL（用于Job的allImageUrls）
         List<String> allGeneratedImageUrls = new java.util.ArrayList<>();
+        String lastError = null;
 
         for (int i = 0; i < characterIds.size(); i++) {
             Long projectCharacterId = characterIds.get(i);
@@ -803,6 +804,7 @@ public class MQConsumer {
                 if (projectCharacter == null) {
                     log.warn("项目角色不存在 - projectCharacterId: {}", projectCharacterId);
                     failCount.incrementAndGet();
+                    lastError = "项目角色不存在: " + projectCharacterId;
                     continue;
                 }
 
@@ -884,19 +886,16 @@ public class MQConsumer {
                         throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.AI_SERVICE_ERROR, "无法获取有效的图片数据");
                     }
 
-                    // 8. 使用第一张图片更新缩略图URL
+                    // 8. 使用第一张图片更新缩略图URL（始终回写到项目角色，关联库存在时同步更新库）
                     String primaryOssUrl = ossUrls.get(0);
-                    if (isCustomCharacter) {
-                        // 自定义角色：保存到项目角色表
-                        projectCharacter.setThumbnailUrl(primaryOssUrl);
-                        projectCharacterMapper.updateById(projectCharacter);
-                        log.info("自定义角色图片保存成功 - projectCharacterId: {}, ossUrl: {}", projectCharacterId, primaryOssUrl);
-                    } else {
-                        // 关联角色库：保存到角色库表
+                    projectCharacter.setThumbnailUrl(primaryOssUrl);
+                    projectCharacterMapper.updateById(projectCharacter);
+                    if (!isCustomCharacter) {
                         character.setThumbnailUrl(primaryOssUrl);
                         characterLibraryMapper.updateById(character);
                         log.info("角色库图片更新成功 - characterId: {}, ossUrl: {}", character.getId(), primaryOssUrl);
                     }
+                    log.info("角色图片保存成功 - projectCharacterId: {}, ossUrl: {}", projectCharacterId, primaryOssUrl);
 
                     log.info("角色图片生成成功 - projectCharacterId: {}, 总图片数: {}, 主图: {}", 
                             projectCharacterId, ossUrls.size(), primaryOssUrl);
@@ -928,6 +927,7 @@ public class MQConsumer {
 
             } catch (Exception e) {
                 failCount.incrementAndGet();
+                lastError = e.getMessage();
                 log.error("角色图片生成失败 - projectCharacterId: {}", projectCharacterId, e);
             }
 
@@ -937,8 +937,12 @@ public class MQConsumer {
         log.info("批量生成角色画像完成 - 成功: {}, 失败: {}, 总图片数: {}", 
                 successCount.get(), failCount.get(), allGeneratedImageUrls.size());
         
-        // 更新Job状态并保存所有图片URL到metaJson
-        updateJobSuccessWithImages(jobId, successCount.get(), failCount.get(), allGeneratedImageUrls);
+        if (successCount.get() == 0 && failCount.get() > 0) {
+            updateJobFailedWithCounts(jobId, 0, failCount.get(),
+                    lastError != null ? lastError : "角色图片生成失败");
+        } else {
+            updateJobSuccessWithImages(jobId, successCount.get(), failCount.get(), allGeneratedImageUrls);
+        }
     }
 
     private void executeBatchSceneImageGeneration(BatchTaskMessage msg) {
@@ -1034,8 +1038,19 @@ public class MQConsumer {
                     // 8. 上传到OSS
                     String ossUrl = processImageAndUploadToOss(imageData, jobId, i);
 
-                    // 9. 保存缩略图URL（优先保存到项目场景）
+                    // 9. 保存缩略图URL（优先保存到项目场景，并清除旧的预生成标记）
                     projectScene.setThumbnailUrl(ossUrl);
+                    if (projectScene.getDisplayName() != null && projectScene.getDisplayName().contains("预生成/历史结果")) {
+                        projectScene.setDisplayName(projectScene.getDisplayName()
+                                .replace("（预生成/历史结果）", "")
+                                .replace("(预生成/历史结果)", "")
+                                .trim());
+                    }
+                    if (projectScene.getOverrideDescription() != null && projectScene.getOverrideDescription().contains("预生成/历史结果")) {
+                        projectScene.setOverrideDescription(projectScene.getOverrideDescription()
+                                .replace("[参考图来源：预生成/历史结果]", "")
+                                .trim());
+                    }
                     projectSceneMapper.updateById(projectScene);
                     // 如果关联了场景库，也更新场景库
                     if (scene != null) {
@@ -1492,24 +1507,37 @@ public class MQConsumer {
      */
     private String downloadAndUploadToOss(String imageUrl, Long jobId, int index) {
         try {
-            URL url = new URL(imageUrl);
-            URLConnection connection = url.openConnection();
-            connection.setConnectTimeout(30000);
-            connection.setReadTimeout(60000);
-
-            String contentType = connection.getContentType();
-            if (contentType == null) {
-                contentType = "image/jpeg";
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(30))
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .build();
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(imageUrl))
+                    .timeout(java.time.Duration.ofSeconds(60))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36")
+                    .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                    .GET()
+                    .build();
+            java.net.http.HttpResponse<byte[]> response = client.send(
+                    request, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.OSS_ERROR,
+                        "图片下载失败，HTTP " + response.statusCode());
             }
-
+            String contentType = response.headers()
+                    .firstValue("content-type")
+                    .map(v -> v.split(";")[0].trim())
+                    .filter(v -> !v.isBlank())
+                    .orElse("image/jpeg");
             String extension = getExtensionFromContentType(contentType);
             String fileName = String.format("ai_image_%d_%d%s", jobId, index, extension);
 
-            try (InputStream inputStream = connection.getInputStream()) {
+            try (InputStream inputStream = new ByteArrayInputStream(response.body())) {
                 String ossUrl = storageService.uploadAsset(inputStream, fileName, contentType);
                 log.debug("URL图片下载并上传成功 - ossUrl: {}", ossUrl);
                 return ossUrl;
             }
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("图片下载或上传失败 - url: {}", imageUrl, e);
             throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.OSS_ERROR, "图片下载失败: " + e.getMessage());

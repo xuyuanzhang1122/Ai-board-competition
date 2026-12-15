@@ -49,6 +49,16 @@ public final class GuideTopics {
         };
     }
 
+    public static String titleOrEmpty(String id) {
+        if (id == null || id.isBlank()) return "";
+        return switch (id) {
+            case "eight-immortals" -> "八仙过海";
+            case "qi-jiguang" -> "戚继光·蓬莱练兵";
+            case "su-shi" -> "苏轼·登州海市";
+            default -> "";
+        };
+    }
+
     public static String factType(String id) {
         return switch (id) {
             case "eight-immortals" -> "民间传说";
@@ -93,6 +103,17 @@ public final class GuideTopics {
             case "eight-immortals" -> "中国传统神话《八仙过海》工笔重彩国风风格，八位中国古代神仙（汉钟离、张果老、韩湘子、铁拐李、吕洞宾、何仙姑、蓝采和、曹国舅）与东海翻滚浪花，16:9 横幅，无字幕无水印。";
             case "qi-jiguang" -> "中国明代历史题材《戚继光·蓬莱练兵》工笔写实国风风格，山东蓬莱水城海岸校场与明军水师，电影光影，16:9 横幅，无字幕无水印。";
             case "su-shi" -> "中国宋代诗意题材《苏轼·登州海市》青绿山水与工笔淡彩国风风格，登州蓬莱阁临海高台与海市云雾，诗意留白，16:9 横幅，无字幕无水印。";
+            default -> "";
+        };
+    }
+
+    /** Topic-specific art style for individual character/prop/scene assets (without forcing all characters into one frame). */
+    public static String assetStylePrefix(String id) {
+        if (id == null || id.isBlank()) return "";
+        return switch (id) {
+            case "eight-immortals" -> "中国传统神话《八仙过海》工笔重彩国风风格，细节丰富，线条精致";
+            case "qi-jiguang" -> "中国明代历史题材《戚继光·蓬莱练兵》工笔写实国风风格，电影光影，细节丰富";
+            case "su-shi" -> "中国宋代诗意题材《苏轼·登州海市》青绿山水与工笔淡彩国风风格，宋画意境，细节精致";
             default -> "";
         };
     }

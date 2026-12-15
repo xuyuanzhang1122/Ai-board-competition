@@ -136,4 +136,24 @@ class GuideRateLimiterTest {
         }
         assertThat(limiter.trackedIpCount()).isLessThanOrEqualTo(3);
     }
+
+    @Test
+    void defaultLimitsAllowGuidedImageBatchesAndKeepVideoAndTextDefaults() {
+        var props = new GuideRateLimitProperties();
+        assertThat(props.getPerIpHour().getText()).isEqualTo(30);
+        assertThat(props.getPerIpHour().getImage()).isEqualTo(60);
+        assertThat(props.getPerIpHour().getVideo()).isEqualTo(3);
+        assertThat(props.getGlobalDay().getText()).isEqualTo(400);
+        assertThat(props.getGlobalDay().getImage()).isEqualTo(600);
+        assertThat(props.getGlobalDay().getVideo()).isEqualTo(40);
+
+        var limiter = new GuideRateLimiter(props, Clock.fixed(Instant.parse("2026-12-15T02:00:00Z"), ZoneId.of("Asia/Shanghai")));
+        // One-click generate all character/prop/scene images (~19) + shot images fits comfortably in 60/hour
+        limiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, "192.0.2.10", 19);
+        limiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, "192.0.2.10", 41);
+
+        assertThatThrownBy(() -> limiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, "192.0.2.10", 1))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("同一网络每小时最多生成 60 张画面");
+    }
 }

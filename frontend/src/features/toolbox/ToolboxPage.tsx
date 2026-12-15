@@ -410,6 +410,7 @@ export function ToolboxPage() {
           </div>
         ) : guided && (activeTopic || hasMessages) ? (
           <GuideBoard
+            assets={state.workspace?.assets ?? []}
             busy={creating || state.sending || activeTasks}
             hasTextModel={Boolean(model) && !modelError && availableModels.some((item) => item.code === model)}
             messages={state.messages}

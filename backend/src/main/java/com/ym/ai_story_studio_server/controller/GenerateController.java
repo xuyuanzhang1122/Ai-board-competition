@@ -539,13 +539,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("characterId") Long characterId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个角色生成请求 - projectId: {}, characterId: {}",
                 projectId, characterId);
         guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleCharacter(
-                projectId, characterId, aspectRatio, model);
+                projectId, characterId, aspectRatio, model, customPrompt);
 
         log.info("单个角色生成任务已提交 - jobId: {}", response.jobId());
 
@@ -569,13 +570,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("sceneId") Long sceneId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个场景生成请求 - projectId: {}, sceneId: {}",
                 projectId, sceneId);
         guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleScene(
-                projectId, sceneId, aspectRatio, model);
+                projectId, sceneId, aspectRatio, model, customPrompt);
 
         log.info("单个场景生成任务已提交 - jobId: {}", response.jobId());
 
@@ -599,13 +601,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("propId") Long propId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个道具生成请求 - projectId: {}, propId: {}",
                 projectId, propId);
         guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleProp(
-                projectId, propId, aspectRatio, model);
+                projectId, propId, aspectRatio, model, customPrompt);
 
         log.info("单个道具生成任务已提交 - jobId: {}", response.jobId());
 

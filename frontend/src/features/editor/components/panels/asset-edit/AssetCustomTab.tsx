@@ -233,7 +233,13 @@ export function AssetCustomTab({
           type="primary"
           onClick={() => void onGenerate()}
         >
-          {models.length === 0 ? 'AI 生成图片 · 待接入' : 'AI 生成'}
+          {models.length === 0
+            ? 'AI 生成图片 · 待接入'
+            : isGuided
+              ? assetType === 'scene'
+                ? '按介绍生成背景'
+                : '按介绍生成形象'
+              : 'AI 生成'}
         </Button>
       </div>
     </div>

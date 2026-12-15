@@ -106,24 +106,80 @@ class EditorGuidedHandoffAndProtectionTest {
             ConversationStudio studio = new ConversationStudio(db, json, mock(BrainstormService.class), creation,
                     mock(CreationExport.class), mock(WorkbenchLibraryService.class));
 
+            // READY phase workspace view exposes prepared character/prop/scene introductions before import
+            var readyView = studio.view(10L);
+            assertThat(readyView.assets()).hasSize(2);
+            assertThat(readyView.assets()).extracting(ConversationStudio.AssetIntro::name)
+                    .containsExactly("吕洞宾", "蓬莱海岸");
+            assertThat(readyView.assets()).extracting(ConversationStudio.AssetIntro::description)
+                    .containsExactly("背负宝剑", "波涛汹涌的东海");
+
             ConversationStudio.Handled first = studio.applyGuide(10L, GuideStep.parse("guide:project"), "");
             assertThat(first.content()).contains("/editor/");
             Long projectId = studio.view(10L).projectId();
             assertThat(projectId).isNotNull();
 
-            // Verify guided flag, null style_code, style-prefixed visual prompt, and preset scene thumbnail
+            // Verify guided flag, null style_code, topicId in model_config_json, style-prefixed visual prompt,
+            // and NULL scene thumbnail_url so each scene can be generated from its own description
             assertThat(db.queryForObject("SELECT guided FROM projects WHERE id=?", Integer.class, projectId)).isEqualTo(1);
             assertThat(db.queryForObject("SELECT style_code FROM projects WHERE id=?", String.class, projectId)).isNull();
+            assertThat(db.queryForObject("SELECT model_config_json FROM projects WHERE id=?", String.class, projectId))
+                    .contains("\"topicId\":\"eight-immortals\"");
             String shotScript = db.queryForObject("SELECT script_text FROM storyboard_shots WHERE project_id=?", String.class, projectId);
             assertThat(shotScript).contains("八仙过海").contains("工笔重彩").contains("八仙齐聚蓬莱海岸");
-            var scene = db.queryForMap("SELECT display_name, thumbnail_url FROM project_scenes WHERE project_id=?", projectId);
-            assertThat(String.valueOf(scene.get("display_name"))).contains("预生成/历史结果");
-            assertThat(String.valueOf(scene.get("thumbnail_url"))).isEqualTo("/uploads/preset-eight.png");
+            var scene = db.queryForMap("SELECT display_name, override_description, thumbnail_url FROM project_scenes WHERE project_id=?", projectId);
+            assertThat(String.valueOf(scene.get("display_name"))).isEqualTo("蓬莱海岸");
+            assertThat(String.valueOf(scene.get("override_description"))).isEqualTo("波涛汹涌的东海");
+            assertThat(scene.get("thumbnail_url")).isNull();
 
             // Clicking twice is idempotent and reuses the same project without calling createProject again
             ConversationStudio.Handled second = studio.applyGuide(10L, GuideStep.parse("guide:project"), "");
             assertThat(second.content()).contains("/editor/" + projectId);
             verify(creation, times(1)).createProject(eq(50L), any(), any());
+        } finally {
+            db.execute("SHUTDOWN");
+        }
+    }
+
+    @Test
+    void importDerivesNonEmptyPreparedDescriptionsForAnyGuidedTopic() {
+        var source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        var db = new JdbcTemplate(source);
+        db.execute("CREATE TABLE projects(id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT,name VARCHAR(128),aspect_ratio VARCHAR(16),style_code VARCHAR(64),raw_text CLOB,status VARCHAR(32),model_config_json CLOB,guided TINYINT DEFAULT 0,deleted_at TIMESTAMP)");
+        db.execute("CREATE TABLE project_characters(id BIGINT AUTO_INCREMENT PRIMARY KEY,project_id BIGINT,display_name VARCHAR(128),override_description CLOB)");
+        db.execute("CREATE TABLE project_scenes(id BIGINT AUTO_INCREMENT PRIMARY KEY,project_id BIGINT,display_name VARCHAR(128),override_description CLOB,thumbnail_url VARCHAR(2048))");
+        db.execute("CREATE TABLE project_props(id BIGINT AUTO_INCREMENT PRIMARY KEY,project_id BIGINT,display_name VARCHAR(128),override_description CLOB)");
+        db.execute("CREATE TABLE storyboard_shots(id BIGINT AUTO_INCREMENT PRIMARY KEY,project_id BIGINT,shot_no INT,script_text CLOB,creation_metadata_json CLOB)");
+        db.execute("CREATE TABLE shot_bindings(id BIGINT AUTO_INCREMENT PRIMARY KEY,shot_id BIGINT,bind_type VARCHAR(16),bind_id BIGINT)");
+        try {
+            StoryboardProjectWriter writer = new StoryboardProjectWriter(db, new ObjectMapper());
+            for (String topicId : List.of("qi-jiguang", "su-shi")) {
+                CreationTypes.Brief brief = GuideTopics.brief(topicId);
+                CreationTypes.Board board = new CreationTypes.Board(
+                        1,
+                        GuideTopics.title(topicId) + "短片",
+                        List.of(
+                                new CreationTypes.Asset("C1", "CHARACTER", "主角", "  "),
+                                new CreationTypes.Asset("P1", "PROP", "信物", ""),
+                                new CreationTypes.Asset("S1", "SCENE", "海岸高台", null)
+                        ),
+                        List.of(
+                                new CreationTypes.Shot("SH1", 1, 10, "全景", "推镜", "海岸风起云涌，主角登高远望", "旁白测试", "",
+                                        List.of("C1"), "S1", List.of("P1"), "", "", List.of(brief.sources().get(0).id()))
+                        ),
+                        List.of()
+                );
+                CreationTypes.Body body = new CreationTypes.Body(brief, "剧本", 1, true, board, 1, true);
+                long pid = writer.create(3L, body, "deepseek-chat",
+                        new StoryboardProjectWriter.GuidedImport(topicId, GuideTopics.stylePrefix(topicId), null, false));
+                assertThat(db.queryForObject("SELECT override_description FROM project_characters WHERE project_id=?", String.class, pid))
+                        .isNotBlank().contains("主角");
+                assertThat(db.queryForObject("SELECT override_description FROM project_props WHERE project_id=?", String.class, pid))
+                        .isNotBlank().contains("信物");
+                assertThat(db.queryForObject("SELECT override_description FROM project_scenes WHERE project_id=?", String.class, pid))
+                        .isNotBlank().contains("海岸高台");
+            }
         } finally {
             db.execute("SHUTDOWN");
         }
@@ -164,6 +220,41 @@ class EditorGuidedHandoffAndProtectionTest {
         assertThatThrownBy(() -> service.generateSingleShotVideo(9L, 101L, videoReq))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("引导演示项目不支持自定义提示词");
+
+        assertThatThrownBy(() -> service.generateSingleCharacter(9L, 201L, "1:1", "agnes-image-2.5-flash", "自由角色提示词"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("引导演示项目不支持自定义提示词");
+
+        assertThatThrownBy(() -> service.generateSingleScene(9L, 301L, "16:9", "agnes-image-2.5-flash", "自由场景提示词"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("引导演示项目不支持自定义提示词");
+
+        assertThatThrownBy(() -> service.generateSingleProp(9L, 401L, "1:1", "agnes-image-2.5-flash", "自由道具提示词"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("引导演示项目不支持自定义提示词");
+    }
+
+    @Test
+    void assetEndpointsApplyGuidedRateLimiterCountingEachAssetAsOneImage() {
+        GuideRateLimitProperties props = new GuideRateLimitProperties();
+        props.setEnabled(true);
+        props.setGlobalDay(new GuideRateLimitProperties.Limits(100, 3, 2));
+        props.setPerIpHour(new GuideRateLimitProperties.Limits(100, 3, 2));
+        GuideRateLimiter limiter = new GuideRateLimiter(props, Clock.fixed(Instant.parse("2026-12-15T10:00:00Z"), ZoneOffset.UTC));
+
+        BatchGenerationService batch = mock(BatchGenerationService.class);
+        when(batch.generateCharactersBatch(eq(1L), any())).thenReturn(BatchGenerateResponse.pending(20L, 2));
+        when(batch.generateSingleProp(eq(1L), eq(5L), any(), any(), any())).thenReturn(BatchGenerateResponse.pending(21L, 1));
+
+        GenerateController controller = new GenerateController(
+                mock(AiTextService.class), mock(AiImageService.class), mock(AiVideoService.class), batch, limiter);
+
+        controller.generateCharactersBatch(1L, new BatchGenerateRequest(List.of(1L, 2L), "MISSING", 1, "1:1", "agnes-image-2.5-flash"));
+        controller.generateSingleProp(1L, 5L, "1:1", "agnes-image-2.5-flash", null);
+        assertThatThrownBy(() -> controller.generateSingleScene(1L, 9L, "16:9", "agnes-image-2.5-flash", null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getCode())
+                .isEqualTo(ResultCode.REQUEST_TOO_FREQUENT.getCode());
     }
 
     @Test

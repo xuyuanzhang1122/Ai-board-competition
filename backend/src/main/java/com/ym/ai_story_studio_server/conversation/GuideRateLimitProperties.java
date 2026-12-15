@@ -14,8 +14,8 @@ public class GuideRateLimitProperties {
     private boolean enabled = true;
     private boolean trustProxy = true;
     private int maxTrackedIps = 10_000;
-    private Limits perIpHour = new Limits(30, 12, 3);
-    private Limits globalDay = new Limits(400, 300, 40);
+    private Limits perIpHour = new Limits(30, 60, 3);
+    private Limits globalDay = new Limits(400, 600, 40);
 
     @Data
     public static class Limits {

@@ -41,6 +41,7 @@ export interface AssetGenerationInput {
   assetId?: number
   assetName?: string
   assetType: EditableAssetType
+  isGuided?: boolean
   model?: string
   onCreatedAssetId?: (id: number) => void
   projectId?: number | null
@@ -379,7 +380,9 @@ export async function runAssetGeneration(
 
   if (assetId) {
     targetId = assetId
-    await updateAssetDescription(input, deps, targetId)
+    if (!input.isGuided) {
+      await updateAssetDescription(input, deps, targetId)
+    }
   } else {
     targetId = await createProjectAsset(
       { aiDescription, assetName: input.assetName, assetType, onCreatedAssetId, projectId, shotId },

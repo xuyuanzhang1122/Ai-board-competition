@@ -13,6 +13,7 @@ import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Run;
 import com.ym.ai_story_studio_server.brainstorm.BrainstormTypes.Save;
 import com.ym.ai_story_studio_server.creation.CreationExport;
 import com.ym.ai_story_studio_server.creation.CreationService;
+import com.ym.ai_story_studio_server.creation.StoryboardProjectWriter;
 import com.ym.ai_story_studio_server.creation.CreationTypes.Body;
 import com.ym.ai_story_studio_server.creation.CreationTypes.Brief;
 import com.ym.ai_story_studio_server.creation.CreationTypes.Confirm;
@@ -34,9 +35,13 @@ import java.util.UUID;
 @Service
 public class ConversationStudio {
     public record GuideOption(String token, String label) {}
-    public record WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint, String topicId, List<GuideOption> options) {
+    public record AssetIntro(String id, String type, String name, String description) {}
+    public record WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint, String topicId, List<GuideOption> options, List<AssetIntro> assets) {
+        public WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint, String topicId, List<GuideOption> options) {
+            this(phase, brainstormDraftId, creationDraftId, projectId, hint, topicId, options, List.of());
+        }
         public WorkspaceView(String phase, Long brainstormDraftId, Long creationDraftId, Long projectId, String hint) {
-            this(phase, brainstormDraftId, creationDraftId, projectId, hint, null, List.of());
+            this(phase, brainstormDraftId, creationDraftId, projectId, hint, null, List.of(), List.of());
         }
     }
     public record Handled(String content, String status, Long jobId, String summary, String modality, String stage,
@@ -85,11 +90,25 @@ public class ConversationStudio {
 
     public WorkspaceView view(long sessionId) {
         Workspace workspace = load(sessionId);
-        if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "请点选一个已准备的标题。", null, List.of());
+        if (workspace == null) return new WorkspaceView("IDLE", null, null, null, "请点选一个已准备的标题。", null, List.of(), List.of());
         String hintText = "IDLE".equals(workspace.phase) && workspace.topic() != null
                 ? "已选定标题，可以生成这个标题的画面或短视频。"
                 : hint(workspace.phase);
-        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hintText, workspace.topic(), options(workspace.phase, workspace.topic()));
+        List<AssetIntro> assets = "READY".equals(workspace.phase) ? loadPreparedAssets(workspace) : List.of();
+        return new WorkspaceView(workspace.phase, workspace.brainstormId, workspace.creationId, workspace.projectId, hintText, workspace.topic(), options(workspace.phase, workspace.topic()), assets);
+    }
+
+    private List<AssetIntro> loadPreparedAssets(Workspace workspace) {
+        if (workspace.creationId == null) return List.of();
+        try {
+            var draft = creation.detail(workspace.creationId);
+            if (draft == null || draft.body() == null || draft.body().storyboard() == null) return List.of();
+            return StoryboardProjectWriter.preparedAssets(draft.body(), workspace.topic()).stream()
+                    .map(a -> new AssetIntro(a.id(), a.type(), a.name(), a.description()))
+                    .toList();
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
     }
 
     public String topicId(long sessionId) {
