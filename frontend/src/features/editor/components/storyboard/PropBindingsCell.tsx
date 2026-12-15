@@ -83,6 +83,9 @@ export function PropBindingsCell({ bindings, shot }: PropBindingsCellProps) {
                 }}
               >
                 <span aria-hidden className="relative block h-14 w-[80px]">
+                  <span className="absolute -right-1 -top-1 z-10 flex size-5 items-center justify-center rounded-full bg-slate-900 text-[10px] font-semibold text-white">
+                    {shot.props.length}
+                  </span>
                   {shot.props.slice(0, 3).map((prop, index) => (
                     <span
                       className="absolute top-1 flex size-10 items-center justify-center overflow-hidden rounded-lg border-2 border-white bg-slate-100 shadow-sm"

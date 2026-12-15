@@ -269,6 +269,121 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.toolbox-guide {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.toolbox-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 28px 0;
+  list-style: none;
+}
+.toolbox-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  background: #f2f4f7;
+  color: #667085;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+.toolbox-steps li[aria-current='step'] {
+  background: #1f4b99;
+  color: white;
+  font-weight: 700;
+}
+.toolbox-steps span {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 12px;
+}
+.toolbox-guide-doc {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 16px 28px 24px;
+}
+.toolbox-guide-doc section {
+  margin-bottom: 14px;
+  border: 1px solid #e6e8ec;
+  border-radius: 16px;
+  background: white;
+  padding: 16px 18px;
+}
+.toolbox-guide-doc h2,
+.toolbox-guide-doc h3 {
+  margin: 0 0 8px;
+}
+.toolbox-guide-doc pre {
+  white-space: pre-wrap;
+  margin: 0;
+  color: #1d2939;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.toolbox-guide-note,
+.toolbox-media-slot p {
+  color: #667085;
+  line-height: 1.6;
+}
+.toolbox-media-slot {
+  margin-top: 12px;
+  border: 1px dashed #d0d5dd;
+  border-radius: 12px;
+  padding: 12px;
+}
+.toolbox-media-slot img,
+.toolbox-media-slot video {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: 8px;
+}
+.toolbox-next {
+  border-top: 1px solid #eaecf0;
+  background: #fff;
+  padding: 14px 28px 18px;
+}
+.toolbox-next p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.toolbox-next div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.toolbox-next button,
+.toolbox-next a {
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #1f4b99;
+  color: white;
+  padding: 0 18px;
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.toolbox-next button:disabled {
+  background: #d0d5dd;
+}
 .toolbox-guide-lead,
 .toolbox-media-caption {
   white-space: pre-wrap;

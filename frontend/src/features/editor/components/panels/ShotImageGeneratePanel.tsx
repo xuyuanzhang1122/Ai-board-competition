@@ -360,7 +360,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
               <Plus className="size-4" />
             </button>
           </div>
-          <GenerationSettings pending={models.length === 0} summary={models.find((item) => item.code === model)?.name || "尚无可用图片模型"}>
+          <GenerationSettings pending={models.length === 0} summary={`${models.find((item) => item.code === model)?.name || "尚无可用图片模型"} · ${aspectRatio}`}>
           <Select
             disabled={modelsLoading || models.length === 0}
             options={models.map((item) => ({ label: modelOptionLabel(item), value: item.code }))}

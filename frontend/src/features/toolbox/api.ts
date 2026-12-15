@@ -27,6 +27,7 @@ export interface GuideOption {
 export interface GuideTopic {
   id: string
   kind: string
+  materials?: string
   summary: string
   title: string
 }

@@ -289,7 +289,7 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
           </ul>
         </div>
 
-        <GenerationSettings pending={models.length === 0} summary={models.find((item) => item.code === model)?.name || "尚无可用视频模型"}>
+        <GenerationSettings pending={models.length === 0} summary={`${models.find((item) => item.code === model)?.name || "尚无可用视频模型"} · ${size} · ${duration}秒`}>
         <div className="grid grid-cols-3 gap-3">
           <label className="space-y-1 text-xs text-slate-500">
             <span>生成模型</span>

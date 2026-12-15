@@ -30,6 +30,7 @@ import { ConversationMessage } from './components/ChatMessage'
 import { getComposerError } from './composer-validation'
 import { applyToolboxTitle } from './page-title'
 import { chatStore, isActiveTask } from './store'
+import { GuideBoard } from './GuideBoard'
 import { BLANK_BRIEF, topicConversationPrompt } from './topic-prompts'
 
 export function ToolboxPage() {
@@ -65,7 +66,9 @@ export function ToolboxPage() {
   const [creating, setCreating] = useState(false)
   const [modelReload, setModelReload] = useState(0)
   const [guide, setGuide] = useState<GuideCatalog | null>(null)
+  const [pickedTopicId, setPickedTopicId] = useState<string | null>(null)
   const guided = !guide || guide.enabled
+  const activeTopic = guide?.topics.find((item) => item.id === (state.workspace?.topicId || pickedTopicId)) ?? null
   const scrollRef = useRef<HTMLDivElement>(null)
   const hasMessages = state.messages.length > 0
   const activeTasks = state.messages.some(isActiveTask)
@@ -151,8 +154,9 @@ export function ToolboxPage() {
       return
     setCreating(true)
     try {
-      const topicTitle = guide?.topics.find((item) => draft === `guide:topic:${item.id}`)?.title
-      const id = await chatStore.getState().ensureSession(topicTitle || (draft.startsWith('guide:') ? '指引创作' : draft))
+      const chosen = guide?.topics.find((item) => draft === `guide:topic:${item.id}`)
+      if (chosen) setPickedTopicId(chosen.id)
+      const id = await chatStore.getState().ensureSession(chosen?.title || (draft.startsWith('guide:') ? '指引创作' : draft))
       if (chatStore.getState().account !== account) return
       setParams({ session: String(id) }, { replace: sessionId === null })
       const accepted = await chatStore.getState().send(draft, model)
@@ -374,6 +378,17 @@ export function ToolboxPage() {
             <LoaderCircle className="toolbox-spinner" size={21} />
             正在加载对话…
           </div>
+        ) : guided && (activeTopic || hasMessages) ? (
+          <GuideBoard
+            busy={creating || state.sending || activeTasks || !model}
+            messages={state.messages}
+            modelSelect={modelSelect}
+            options={state.workspace?.options ?? []}
+            phase={state.workspace?.phase}
+            projectId={state.workspace?.projectId}
+            topic={activeTopic}
+            onChoose={(token) => void send(token)}
+          />
         ) : hasMessages ? (
           <>
             <div className="toolbox-scroll" ref={scrollRef}>

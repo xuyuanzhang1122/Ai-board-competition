@@ -40,7 +40,10 @@ export function BindingTile({
         className="flex size-full items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:border-slate-300 hover:bg-slate-100"
         title={name}
         type="button"
-        onClick={onClick}
+        onClick={() => {
+          hidePreview()
+          onClick()
+        }}
       >
         {imageUrl ? (
           <img

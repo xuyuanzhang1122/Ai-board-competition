@@ -39,7 +39,6 @@ export function CharacterBindingsCell({ bindings, shot }: CharacterBindingsCellP
               key={character.bindingId}
               name={character.characterName}
               previewKey={`character-${character.bindingId}`}
-              previewVariant="detail"
               description={
                 projectCharacter?.finalDescription ||
                 projectCharacter?.overrideDescription ||

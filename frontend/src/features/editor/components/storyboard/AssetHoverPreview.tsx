@@ -21,9 +21,9 @@ export function AssetHoverPreview({
   if (!visible || typeof document === 'undefined') return null
 
   const compact = variant === 'compact'
-  const width = compact ? 420 : 760
+  const width = compact ? 240 : 760
   const { left, top } = calculateHoverPosition({
-    estimatedHeight: compact ? 470 : 560,
+    estimatedHeight: compact ? 220 : 560,
     offset: placement === 'fixed' ? 0 : 16,
     viewportHeight: window.innerHeight,
     viewportWidth: window.innerWidth,
@@ -40,7 +40,7 @@ export function AssetHoverPreview({
     >
       <div className={compact ? 'p-2' : 'grid grid-cols-[minmax(0,1.35fr)_minmax(220px,0.65fr)] gap-3 p-3'}>
         <div
-          className={`${compact ? 'h-[390px]' : 'h-[500px]'} flex items-center justify-center overflow-hidden rounded-lg bg-slate-50`}
+          className={`${compact ? 'h-36' : 'h-[500px]'} flex items-center justify-center overflow-hidden rounded-lg bg-slate-50`}
         >
           {imageUrl ? (
             <img alt={name} className="size-full bg-white object-contain" src={imageUrl} />

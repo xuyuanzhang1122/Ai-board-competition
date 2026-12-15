@@ -8,15 +8,15 @@ import java.util.List;
 
 /** Prepared titles already stored for the competition. No additional official topics are invented here. */
 public final class GuideTopics {
-    public record Card(String id, String title, String summary, String kind) {}
+    public record Card(String id, String title, String summary, String kind, String materials) {}
 
     private GuideTopics() {}
 
     public static List<Card> cards() {
         return List.of(
-                new Card("eight-immortals", "八仙过海", "从蓬莱海岸出发，讲一段各显本领、合力渡海的故事。", "民间传说"),
-                new Card("qi-jiguang", "戚继光·蓬莱练兵", "以山东海防为背景，聚焦一次训练和守护家园的决心。", "历史演绎"),
-                new Card("su-shi", "苏轼·登州海市", "让海雾、楼影和诗句交织，呈现登州海市的诗意想象。", "诗意改编"));
+                card("eight-immortals", "八仙过海", "从蓬莱海岸出发，讲一段各显本领、合力渡海的故事。", "民间传说"),
+                card("qi-jiguang", "戚继光·蓬莱练兵", "以山东海防为背景，聚焦一次训练和守护家园的决心。", "历史演绎"),
+                card("su-shi", "苏轼·登州海市", "让海雾、楼影和诗句交织，呈现登州海市的诗意想象。", "诗意改编"));
     }
 
     public static Brief brief(String id) {
@@ -48,6 +48,10 @@ public final class GuideTopics {
 
     public static String partialInstruction() {
         return "保持题材性质说明，只调整这一镜的画面节奏，不新增事实、来源或角色。";
+    }
+
+    private static Card card(String id, String title, String summary, String kind) {
+        return new Card(id, title, summary, kind, brief(id).materials());
     }
 
     private static Brief brief(String theme, String materials, Source source) {
