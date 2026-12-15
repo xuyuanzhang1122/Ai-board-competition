@@ -223,7 +223,10 @@ export function createChatStore(
           set({
             pending: null,
             sending: false,
-            error: `消息未受理：${errorText(error)}。请调整后重新发送。`,
+            error:
+              code === 40006
+                ? errorText(error)
+                : `消息未受理：${errorText(error)}。请调整后重新发送。`,
           })
           return false
         }

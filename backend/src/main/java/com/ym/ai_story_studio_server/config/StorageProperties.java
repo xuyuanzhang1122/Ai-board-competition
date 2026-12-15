@@ -105,5 +105,18 @@ public class StorageProperties {
          * <p>默认由Spring静态资源映射暴露为 /uploads/**
          */
         private String urlPrefix = "/uploads";
+
+        /**
+         * {@code storage.local.path} 作为 {@link #basePath} 的兼容别名
+         */
+        public String getPath() {
+            return this.basePath;
+        }
+
+        public void setPath(String path) {
+            if (path != null && !path.isBlank()) {
+                this.basePath = path;
+            }
+        }
     }
 }

@@ -282,9 +282,39 @@ class OfficialTextProviderTest {
         properties.getMimo().setApiKey("mimo-test-key");
         server.expect(requestTo("https://api.xiaomimimo.com/v1/chat/completions"))
                 .andExpect(header("Authorization", "Bearer mimo-test-key"))
-                .andExpect(content().json("{\"model\":\"mimo-v2.6-pro\",\"max_completion_tokens\":128,\"thinking\":{\"type\":\"disabled\"}}"))
+                .andExpect(content().json("{\"model\":\"mimo-v2.6-pro\",\"max_completion_tokens\":8192,\"thinking\":{\"type\":\"disabled\"}}"))
                 .andRespond(withSuccess(success(""), MediaType.APPLICATION_JSON));
         assertThat(generate("mimo-v2.6-pro").tokensUsed()).isNull();
+        server.verify();
+    }
+
+    @Test
+    void mimoHonorsLargerRequestedTokensAndReportsReasoningExhaustedEmptyContent() {
+        enable(properties.getMimo());
+        properties.getMimo().setApiKey("mimo-test-key");
+        server.expect(requestTo("https://api.xiaomimimo.com/v1/chat/completions"))
+                .andExpect(jsonPath("$.max_completion_tokens").value(16000))
+                .andRespond(withSuccess(success(",\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30}"), MediaType.APPLICATION_JSON));
+        assertThat(provider.generateText("八仙过海", "mimo-v2.6-pro", 16000, 0.7, 0.9).text()).isEqualTo("传说草稿");
+        server.verify();
+
+        server.reset();
+        String exhaustedByDetails = "{\"id\":\"req-mimo-1\",\"model\":\"mimo-v2.6-pro\",\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":200,\"total_tokens\":220,\"completion_tokens_details\":{\"reasoning_tokens\":200}}}";
+        server.expect(requestTo("https://api.xiaomimimo.com/v1/chat/completions"))
+                .andExpect(jsonPath("$.max_completion_tokens").value(8192))
+                .andRespond(withSuccess(exhaustedByDetails, MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> generate("mimo-v2.6-pro"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("MiMo 推理用尽了输出额度，没有返回正文");
+        server.verify();
+
+        server.reset();
+        String exhaustedByReasoningContent = "{\"id\":\"req-mimo-2\",\"model\":\"mimo-v2.6-pro\",\"choices\":[{\"message\":{\"content\":\"\",\"reasoning_content\":\"内部推理...\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":200,\"total_tokens\":220}}";
+        server.expect(requestTo("https://api.xiaomimimo.com/v1/chat/completions"))
+                .andRespond(withSuccess(exhaustedByReasoningContent, MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> generate("mimo-v2.6-pro"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("MiMo 推理用尽了输出额度，没有返回正文");
         server.verify();
     }
 

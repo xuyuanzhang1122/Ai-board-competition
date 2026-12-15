@@ -28,9 +28,58 @@ function stepIndex(phase: string | undefined, hasMedia: boolean, hasTopic: boole
   }
 }
 
-function latest(messages: ChatMessage[], includes: string): string {
-  const found = [...messages].reverse().find((item) => item.role === 'ASSISTANT' && item.content.includes(includes))
-  return found?.content ?? ''
+type TextSection = 'direction' | 'script' | 'board'
+
+interface SectionTurn {
+  assistant: ChatMessage
+  userToken: string | null
+}
+
+function classifyTurn(userToken: string | null, assistant: ChatMessage): TextSection | null {
+  if (assistant.type !== 'TEXT') return null
+  if (userToken) {
+    if (userToken.startsWith('guide:topic:')) return 'direction'
+    if (userToken.startsWith('guide:direction:')) return 'script'
+    if (userToken === 'guide:script' || userToken.startsWith('guide:partial:')) return 'board'
+    if (userToken.startsWith('guide:')) return null
+  }
+  const text = assistant.content || ''
+  if (text.includes('分镜已更新') || text.includes('正在生成结构化分镜') || text.includes('重写镜头')) {
+    return 'board'
+  }
+  if (text.includes('剧本已写好') || text.includes('写剧本') && !text.includes('确认前不会写剧本')) {
+    return 'script'
+  }
+  if (text.includes('已整理出以下方向') || text.includes('故事方向') || text.includes('已选定标题')) {
+    return 'direction'
+  }
+  return null
+}
+
+function sectionState(messages: ChatMessage[], target: TextSection, defaultRetryToken: string | null) {
+  const turns: SectionTurn[] = []
+  let lastUserToken: string | null = null
+  for (const item of messages) {
+    if (item.role === 'USER') {
+      const trimmed = item.content.trim()
+      lastUserToken = trimmed.startsWith('guide:') ? trimmed : null
+      continue
+    }
+    const token = lastUserToken
+    lastUserToken = null
+    if (classifyTurn(token, item) === target) {
+      turns.push({ assistant: item, userToken: token })
+    }
+  }
+  const latestTurn = turns.at(-1) ?? null
+  const latestSucceeded = [...turns].reverse().find((t) => t.assistant.status === 'SUCCEEDED')?.assistant ?? null
+  const failed = latestTurn && latestTurn.assistant.status === 'FAILED' ? latestTurn : null
+  const pending =
+    latestTurn && (latestTurn.assistant.status === 'PENDING' || latestTurn.assistant.status === 'RUNNING')
+      ? latestTurn
+      : null
+  const retryToken = failed?.userToken ?? defaultRetryToken
+  return { failed, latestSucceeded, pending, retryToken }
 }
 
 function needsTextModel(token: string): boolean {
@@ -62,9 +111,9 @@ export function GuideBoard({
 }) {
   const image = [...messages].reverse().find((item) => item.type === 'IMAGE' && item.role === 'ASSISTANT')
   const video = [...messages].reverse().find((item) => item.type === 'VIDEO' && item.role === 'ASSISTANT')
-  const direction = latest(messages, '方向')
-  const script = latest(messages, '剧本')
-  const board = latest(messages, '分镜')
+  const direction = sectionState(messages, 'direction', topic ? `guide:topic:${topic.id}` : null)
+  const script = sectionState(messages, 'script', 'guide:direction:1')
+  const board = sectionState(messages, 'board', 'guide:script')
   const current = stepIndex(phase, Boolean(image?.resultUrl || video?.resultUrl), Boolean(topic))
   return (
     <div className="toolbox-guide">
@@ -92,15 +141,84 @@ export function GuideBoard({
         </section>
         <section>
           <h2>2 · 故事方向</h2>
-          {direction ? <pre>{direction}</pre> : <p>文字模型还没有返回方向。配置文字模型密钥后，点选标题会在这里写出 2 到 3 个方向。现在还没有方向正文，所以不要把下一步当成已经生成。</p>}
+          {direction.latestSucceeded ? <pre>{direction.latestSucceeded.content}</pre> : null}
+          {direction.failed ? (
+            <div className="toolbox-guide-error" role="alert">
+              <p>这一步没有生成成功：{direction.failed.assistant.errorMessage || '模型没有给出方向，可以重试'}</p>
+              {direction.retryToken ? (
+                <button
+                  disabled={busy || !hasTextModel}
+                  type="button"
+                  onClick={() => onChoose(direction.retryToken!)}
+                >
+                  重试
+                </button>
+              ) : null}
+            </div>
+          ) : direction.pending ? (
+            <>
+              <p>{direction.pending.assistant.content}</p>
+              {onCancel ? (
+                <button type="button" onClick={() => onCancel(direction.pending!.assistant.id)}>取消生成</button>
+              ) : null}
+            </>
+          ) : !direction.latestSucceeded ? (
+            <p>文字模型还没有返回方向。配置文字模型密钥后，点选标题会在这里写出 2 到 3 个方向。现在还没有方向正文，所以不要把下一步当成已经生成。</p>
+          ) : null}
         </section>
         <section>
           <h2>3 · 剧本</h2>
-          {script ? <pre>{script}</pre> : <p>确认方向之后，剧本会写在这里。当前还没有剧本。</p>}
+          {script.latestSucceeded ? <pre>{script.latestSucceeded.content}</pre> : null}
+          {script.failed ? (
+            <div className="toolbox-guide-error" role="alert">
+              <p>这一步没有生成成功：{script.failed.assistant.errorMessage || '剧本没有生成成功，可以重试'}</p>
+              {script.retryToken ? (
+                <button
+                  disabled={busy || !hasTextModel}
+                  type="button"
+                  onClick={() => onChoose(script.retryToken!)}
+                >
+                  重试
+                </button>
+              ) : null}
+            </div>
+          ) : script.pending ? (
+            <>
+              <p>{script.pending.assistant.content}</p>
+              {onCancel ? (
+                <button type="button" onClick={() => onCancel(script.pending!.assistant.id)}>取消生成</button>
+              ) : null}
+            </>
+          ) : !script.latestSucceeded ? (
+            <p>确认方向之后，剧本会写在这里。当前还没有剧本。</p>
+          ) : null}
         </section>
         <section>
           <h2>4 · 分镜</h2>
-          {board ? <pre>{board}</pre> : <p>确认剧本之后，分镜会写在这里。当前还没有分镜。</p>}
+          {board.latestSucceeded ? <pre>{board.latestSucceeded.content}</pre> : null}
+          {board.failed ? (
+            <div className="toolbox-guide-error" role="alert">
+              <p>这一步没有生成成功：{board.failed.assistant.errorMessage || '分镜没有生成成功，可以重试'}</p>
+              {board.retryToken ? (
+                <button
+                  disabled={busy || !hasTextModel}
+                  type="button"
+                  onClick={() => onChoose(board.retryToken!)}
+                >
+                  重试
+                </button>
+              ) : null}
+            </div>
+          ) : board.pending ? (
+            <>
+              <p>{board.pending.assistant.content}</p>
+              {onCancel ? (
+                <button type="button" onClick={() => onCancel(board.pending!.assistant.id)}>取消生成</button>
+              ) : null}
+            </>
+          ) : !board.latestSucceeded ? (
+            <p>确认剧本之后，分镜会写在这里。当前还没有分镜。</p>
+          ) : null}
         </section>
         <section>
           <h2>5 · 画面与短视频</h2>

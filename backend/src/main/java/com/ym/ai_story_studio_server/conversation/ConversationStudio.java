@@ -104,7 +104,7 @@ public class ConversationStudio {
             db.update("UPDATE toolbox_chat_workspaces SET guide_topic=? WHERE session_id=?", topicId, sessionId);
             return done("已选定标题《" + GuideTopics.title(topicId) + "》。当前未配置文字模型，暂不生成故事方向；可以直接点选下方按钮生成这个标题的画面或短视频。", "BRAINSTORM");
         }
-        Handled handled = startOutline(sessionId, brief, model);
+        Handled handled = startGuidedOutline(sessionId, topicId, brief, model);
         db.update("UPDATE toolbox_chat_workspaces SET guide_topic=? WHERE session_id=?", topicId, sessionId);
         return handled;
     }
@@ -176,7 +176,7 @@ public class ConversationStudio {
         Run run = draft.runs().stream().filter(item -> item.id() == runId).findFirst().orElse(null);
         if (run == null || "PENDING".equals(run.status()) || "RUNNING".equals(run.status())) return;
         if (run.output() == null || run.output().directions() == null || run.output().directions().isEmpty()) {
-            fail(messageId, sessionId, run.error() == null ? "大纲还没有可确认的方向，请补充描述后再试" : run.error());
+            fail(messageId, sessionId, run.error() == null || run.error().isBlank() ? "模型没有给出方向，可以重试" : run.error());
             return;
         }
         if (!run.applied()) brainstorm.adopt(draft.id(), run.id(), new Revision(draft.revision()));
@@ -206,6 +206,20 @@ public class ConversationStudio {
 
     private Handled startOutline(long sessionId, String content, String model) {
         return startOutline(sessionId, ConversationBriefs.parse(content), model);
+    }
+
+    private Handled startGuidedOutline(long sessionId, String topicId, Brief brief, String model) {
+        var hits = library.approvedKnowledge(clip(brief.theme(), 200));
+        String sourceNames = brief.sources() == null ? "" : brief.sources().stream()
+                .map(com.ym.ai_story_studio_server.creation.CreationTypes.Source::title)
+                .filter(t -> t != null && !t.isBlank())
+                .reduce((a, b) -> a + "、" + b).orElse("");
+        String knowledge = "已载入已审核的预置资料" + (sourceNames.isBlank() ? "" : "：" + sourceNames)
+                + (hits.isEmpty() ? "" : "（另命中 " + hits.size() + " 条知识库资料）") + "。";
+        Draft draft = brainstorm.create(new Create(UUID.randomUUID().toString(), brief));
+        Run run = brainstorm.generateGuided(draft.id(), new Generate(UUID.randomUUID().toString(), draft.revision(), model), GuideTopics.factType(topicId));
+        save(sessionId, "OUTLINE_RUNNING", brief, draft.id(), null, null, "OUTLINE", run.id());
+        return pending(knowledge + "\n\n正在整理 2–3 个故事方向。请点选下一步里的方向，确认前不会写剧本。", brainstormJob(run.id(), draft.id()), "BRAINSTORM", "正在整理故事方向");
     }
 
     private Handled startOutline(long sessionId, Brief brief, String model) {
@@ -425,7 +439,14 @@ public class ConversationStudio {
     private void fail(long messageId, long sessionId, String reason) {
         db.update("UPDATE toolbox_chat_messages SET status='FAILED', error_message=?, context_summary=? WHERE id=? AND status IN ('PENDING','RUNNING')",
                 clip(reason, 400), "创作没有完成", messageId);
-        db.update("UPDATE toolbox_chat_workspaces SET phase='IDLE', pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", sessionId);
+        Workspace workspace = load(sessionId);
+        String nextPhase = workspace == null ? "IDLE" : switch (workspace.phase) {
+            case "SCRIPT_RUNNING" -> "AWAIT_DIRECTION";
+            case "BOARD_RUNNING" -> "AWAIT_SCRIPT";
+            case "PARTIAL_RUNNING" -> "AWAIT_BOARD";
+            default -> "IDLE";
+        };
+        db.update("UPDATE toolbox_chat_workspaces SET phase=?, pending_kind=NULL, pending_run_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE session_id=?", nextPhase, sessionId);
     }
 
     private Handled pending(String content, Long jobId, String stage, String summary) {

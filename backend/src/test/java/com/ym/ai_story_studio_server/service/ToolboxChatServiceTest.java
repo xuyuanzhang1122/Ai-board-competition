@@ -216,4 +216,46 @@ class ToolboxChatServiceTest {
         verify(guide).executeImageTask(imageRes.assistantMessage().id());
         verifyNoInteractions(text);
     }
+
+    @Test void guidedRateLimitRejectsWithoutCreatingRowsOrCallingProvidersAndSkipsReplayAndInvalid() {
+        var props = new com.ym.ai_story_studio_server.conversation.GuideRateLimitProperties();
+        props.getPerIpHour().setText(1);
+        props.getGlobalDay().setText(1);
+        var fixedClock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-15T04:00:00Z"), java.time.ZoneId.of("Asia/Shanghai"));
+        var limiter = new com.ym.ai_story_studio_server.conversation.GuideRateLimiter(props, fixedClock);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        var limitedChat = new ToolboxChatService(db, tx, text, new ObjectMapper(),
+                input -> new ConversationRouter.Route("TEXT", "CHAT", false, null), studio, notices, guide, limiter);
+
+        when(guide.enabled()).thenReturn(true);
+        when(studio.beginPreparedTopic(anyLong(), eq("eight-immortals"), eq("deepseek-flash")))
+                .thenReturn(new ConversationStudio.Handled("已整理方向", "SUCCEEDED", null, "完成", "TEXT", "BRAINSTORM"));
+
+        long id = limitedChat.createSession("限流测试").id();
+
+        // Validation failure must NOT consume quota
+        assertThatThrownBy(() -> limitedChat.send(id, request("bad-1", "自由提问")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("演示模式");
+
+        // First valid call succeeds (consumes the 1 allowed TEXT quota)
+        var first = limitedChat.send(id, request("req-1", "guide:topic:eight-immortals"));
+        assertThat(first.assistantMessage().status()).isEqualTo("SUCCEEDED");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM toolbox_chat_messages WHERE session_id=?", Integer.class, id)).isEqualTo(2);
+
+        // Idempotent replay with same clientRequestId must NOT consume quota or be rejected
+        var replay = limitedChat.send(id, request("req-1", "guide:topic:eight-immortals"));
+        assertThat(replay).isEqualTo(first);
+
+        // Second distinct request hits cap -> rejected with no DB rows and no extra studio call
+        assertThatThrownBy(() -> limitedChat.send(id, request("req-2", "guide:topic:qi-jiguang")))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getCode()).isEqualTo(com.ym.ai_story_studio_server.common.ResultCode.REQUEST_TOO_FREQUENT.getCode());
+                    assertThat(be.getMessage()).contains("名额已用完");
+                });
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM toolbox_chat_messages WHERE session_id=?", Integer.class, id)).isEqualTo(2);
+        verify(studio, times(1)).beginPreparedTopic(anyLong(), anyString(), anyString());
+    }
 }

@@ -5,9 +5,12 @@ import com.ym.ai_story_studio_server.creation.CreationTypes.Brief;
 import com.ym.ai_story_studio_server.creation.CreationTypes.Source;
 import com.ym.ai_story_studio_server.exception.BusinessException;
 import java.util.List;
+import java.util.Set;
 
 /** Prepared titles already stored for the competition. No additional official topics are invented here. */
 public final class GuideTopics {
+    private static final Set<String> PREPARED_SOURCE_IDS = Set.of("penglai_culture", "qi_shandong_defense", "su_shi_haishi");
+
     public record Card(String id, String title, String summary, String kind, String materials) {}
 
     private GuideTopics() {}
@@ -44,6 +47,23 @@ public final class GuideTopics {
             case "su-shi" -> "苏轼·登州海市";
             default -> throw new BusinessException(ResultCode.PARAM_INVALID, "没有这个已准备的标题");
         };
+    }
+
+    public static String factType(String id) {
+        return switch (id) {
+            case "eight-immortals" -> "民间传说";
+            case "qi-jiguang", "su-shi" -> "公开历史资料";
+            default -> throw new BusinessException(ResultCode.PARAM_INVALID, "没有这个已准备的标题");
+        };
+    }
+
+    public static boolean isPreparedSourceId(String sourceId) {
+        return sourceId != null && PREPARED_SOURCE_IDS.contains(sourceId);
+    }
+
+    public static boolean isPreparedBrief(Brief brief) {
+        return brief != null && brief.sources() != null
+                && brief.sources().stream().anyMatch(source -> source != null && isPreparedSourceId(source.id()));
     }
 
     public static String visualPrompt(String id) {

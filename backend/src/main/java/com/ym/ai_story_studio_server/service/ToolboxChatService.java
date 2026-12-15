@@ -6,12 +6,15 @@ import com.ym.ai_story_studio_server.conversation.ConversationAttachments;
 import com.ym.ai_story_studio_server.conversation.ConversationRouter;
 import com.ym.ai_story_studio_server.conversation.ConversationStudio;
 import com.ym.ai_story_studio_server.conversation.GuideConversation;
+import com.ym.ai_story_studio_server.conversation.GuideRateLimitProperties;
+import com.ym.ai_story_studio_server.conversation.GuideRateLimiter;
 import com.ym.ai_story_studio_server.conversation.GuideStep;
 import com.ym.ai_story_studio_server.conversation.MediaNoticeComposer;
 import com.ym.ai_story_studio_server.dto.toolbox.chat.*;
 import com.ym.ai_story_studio_server.exception.BusinessException;
 import com.ym.ai_story_studio_server.provider.TextGenerationProvider.ChatTurn;
 import com.ym.ai_story_studio_server.util.UserContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -32,10 +35,13 @@ public class ToolboxChatService {
     private final ConversationStudio studio;
     private final MediaNoticeComposer notices;
     private final GuideConversation guide;
+    private final GuideRateLimiter rateLimiter;
     static final String GUIDE_REJECTION = "演示模式只接受已准备的标题和步骤。不能自由输入、上传附件，或自行要求生成画面和视频。";
 
+    @Autowired
     public ToolboxChatService(JdbcTemplate db, TransactionTemplate transactions, AiTextService text, ObjectMapper json,
-                              ConversationRouter router, ConversationStudio studio, MediaNoticeComposer notices, GuideConversation guide) {
+                              ConversationRouter router, ConversationStudio studio, MediaNoticeComposer notices,
+                              GuideConversation guide, GuideRateLimiter rateLimiter) {
         this.db = db;
         this.transactions = transactions;
         this.text = text;
@@ -44,6 +50,12 @@ public class ToolboxChatService {
         this.studio = studio;
         this.notices = notices;
         this.guide = guide;
+        this.rateLimiter = rateLimiter == null ? new GuideRateLimiter(new GuideRateLimitProperties()) : rateLimiter;
+    }
+
+    ToolboxChatService(JdbcTemplate db, TransactionTemplate transactions, AiTextService text, ObjectMapper json,
+                       ConversationRouter router, ConversationStudio studio, MediaNoticeComposer notices, GuideConversation guide) {
+        this(db, transactions, text, json, router, studio, notices, guide, new GuideRateLimiter(new GuideRateLimitProperties()));
     }
 
     private static final RowMapper<ChatSession> SESSION = (r, n) -> new ChatSession(r.getLong("id"), r.getString("title"),
@@ -107,6 +119,7 @@ public class ToolboxChatService {
                 if (step == null) throw new BusinessException(ResultCode.PARAM_INVALID, GUIDE_REJECTION);
                 synchronizeLocalResults();
                 rejectIfBusy(id);
+                rateLimiter.checkAndConsume(step);
                 if (step.media()) {
                     ConversationStudio.Handled handled = guide.prepareMedia(id, step);
                     Accepted accepted = acceptStudio(id, normalized, handled);

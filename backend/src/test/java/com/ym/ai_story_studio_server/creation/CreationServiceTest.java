@@ -260,4 +260,21 @@ class CreationServiceTest {
         } finally {com.ym.ai_story_studio_server.util.AdminContext.clear();}
     }
 
+    @Test void guidedPresetBriefAddsTrustedSourceInstructionWithoutChangingNonGuided() {
+        var guidedBrief = com.ym.ai_story_studio_server.conversation.GuideTopics.brief("eight-immortals");
+        var dGuided = service.create(new Create("guided-1", guidedBrief));
+        service.generate(dGuided.id(), new Generate("guided-script-1", dGuided.revision(), "SCRIPT", "deepseek-flash"));
+
+        var dRegular = create();
+        service.generate(dRegular.id(), new Generate("regular-script-1", dRegular.revision(), "SCRIPT", "deepseek-flash"));
+
+        @SuppressWarnings("unchecked")
+        var captor = org.mockito.ArgumentCaptor.forClass((Class<List<com.ym.ai_story_studio_server.provider.TextGenerationProvider.ChatTurn>>) (Class<?>) List.class);
+        verify(text, times(2)).createQueuedConversationJob(anyLong(), anyString(), captor.capture());
+        String guidedSystem = captor.getAllValues().get(0).get(0).content();
+        String regularSystem = captor.getAllValues().get(1).get(0).content();
+        assertThat(guidedSystem).contains("引导演示模式说明").contains("不要拒答或要求补充来源");
+        assertThat(regularSystem).doesNotContain("引导演示模式说明");
+    }
+
 }
