@@ -181,6 +181,24 @@ export function summarizeBatchScope(
   }
 }
 
+/** Drop shots that already show GENERATING so a second submit is not sent for them. */
+export function splitBusyTargets(
+  shots: BatchScopeShot[],
+  type: BatchGenerationState['type'],
+  ids: number[],
+): { busy: number[]; idle: number[] } {
+  const byId = new Map(shots.map((shot) => [shot.id, shot]))
+  const busy: number[] = []
+  const idle: number[] = []
+  for (const id of ids) {
+    const shot = byId.get(id)
+    const status = shot ? (type === 'image' ? shot.imageStatus : shot.videoStatus) : 'NONE'
+    if (status === 'GENERATING') busy.push(id)
+    else idle.push(id)
+  }
+  return { busy, idle }
+}
+
 export function buildBatchRequest(
   state: BatchGenerationState,
   targetIds: number[],

@@ -114,6 +114,10 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
       defaultNotifier.error(sceneAssetError)
       return
     }
+    if (shot.video.status === 'GENERATING') {
+      defaultNotifier.error('这个镜头已有进行中的视频生成，请等它结束后再提交')
+      return
+    }
 
     abortRef.current?.abort()
     abortRef.current = new AbortController()

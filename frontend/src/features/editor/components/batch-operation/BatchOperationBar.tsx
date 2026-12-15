@@ -13,7 +13,7 @@ import { getModelAspectRatios } from '@/features/toolbox/constants/toolbox-model
 import { useModelConfigStore } from '../../model-config-store'
 import { useEditorStore } from '../../store'
 import type { BatchAspectRatio, BatchScopeShot } from './batch-operation-state'
-import { summarizeBatchScope } from './batch-operation-state'
+import { splitBusyTargets, summarizeBatchScope } from './batch-operation-state'
 import { useBatchOperation } from './useBatchOperation'
 
 export function BatchOperationBar() {
@@ -30,6 +30,7 @@ export function BatchOperationBar() {
   const videoModel = useModelConfigStore((state) => state.videoModel)
 
   const [frozenShots, setFrozenShots] = useState<BatchScopeShot[]>([])
+  const [conflictNote, setConflictNote] = useState<string | null>(null)
   const batch = useBatchOperation({
     batchGenerateShots,
     batchGenerateVideos,
@@ -149,7 +150,25 @@ export function BatchOperationBar() {
                 disabled={batch.state.submitting || scope.uniqueCount === 0}
                 loading={batch.state.submitting}
                 type="primary"
-                onClick={() => void batch.submit(scope.frozenIds)}
+                onClick={() => {
+                  const live = shots
+                    .filter((shot) => scope.frozenIds.includes(shot.id))
+                    .map((shot) => ({
+                      id: shot.id,
+                      imageStatus: shot.shotImage.status,
+                      shotNo: shot.shotNo,
+                      videoStatus: shot.video.status,
+                    }))
+                  const { busy, idle } = splitBusyTargets(live, batch.state.type, scope.frozenIds)
+                  if (busy.length > 0) {
+                    const numbers = live.filter((shot) => busy.includes(shot.id)).map((shot) => shot.shotNo)
+                    setConflictNote(`镜号 ${numbers.join('、')} 正在生成，本次不重复提交。`)
+                  } else {
+                    setConflictNote(null)
+                  }
+                  if (idle.length === 0) return
+                  void batch.submit(idle)
+                }}
               >
                 {confirmButtonText}
               </Button>
@@ -165,6 +184,7 @@ export function BatchOperationBar() {
               <p>模型：{scope.modelLabel}</p>
               <p>参数：{scope.parameterLabel}</p>
               <p>预算：{scope.budgetLabel}</p>
+              {conflictNote ? <p>{conflictNote}</p> : null}
             </div>
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">画面比例</label>

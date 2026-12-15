@@ -113,6 +113,10 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
       if (!projectId || !shot) defaultNotifier.error('分镜数据尚未加载')
       return
     }
+    if (shot.shotImage.status === 'GENERATING') {
+      defaultNotifier.error('这个镜头已有进行中的分镜图生成，请等它结束后再提交')
+      return
+    }
 
     abortRef.current?.abort()
     abortRef.current = new AbortController()

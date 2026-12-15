@@ -163,6 +163,7 @@ public class BatchGenerationService {
 
         // 2. 验证分镜ID列表
         validateShotIds(projectId, request.targetIds());
+        assertTargetsIdle(projectId, request.targetIds(), "BATCH_GEN_SHOT_IMG");
 
         // 确定性校验必须发生在建 Job、入队和上传参考图之前。
         String resolvedModel = request.model() != null
@@ -239,6 +240,7 @@ public class BatchGenerationService {
 
         // 2. 验证分镜ID列表
         validateShotIds(projectId, request.targetIds());
+        assertTargetsIdle(projectId, request.targetIds(), "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
 
         // 3. 场景画像资产为强制项：任一目标分镜缺失场景画像时禁止提交
         validateShotSceneAssets(projectId, request.targetIds());
@@ -566,6 +568,7 @@ public class BatchGenerationService {
         // 验证项目存在性和权限
         validateProjectAccess(userId, projectId);
         validateShotIds(projectId, java.util.List.of(shotId));
+        assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_SHOT_IMG");
 
         String resolvedModel = model != null ? model : aiProperties.getImage().getDefaultModel();
         String resolvedAspectRatio = imageProvider.validateImageConfiguration(
@@ -681,6 +684,7 @@ public class BatchGenerationService {
         if (!shot.getProjectId().equals(projectId)) {
             throw new BusinessException(ResultCode.ACCESS_DENIED, "分镜不属于该项目");
         }
+        assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
 
         // 3. 场景画像资产为强制项：解析不到可用的场景画像时禁止生成
         String sceneImageUrl = resolveSceneImageUrl(projectId, request.scene());
@@ -847,6 +851,34 @@ public class BatchGenerationService {
         }
 
         return project;
+    }
+
+    /**
+     * 同一镜头已有未结束的单项或批量任务时拒绝再提交。
+     * 这样不会重复扣费，后完成的旧任务也不会另写一条更新的资产盖住已采用结果。
+     */
+    private void assertTargetsIdle(Long projectId, List<Long> targetIds, String... jobTypes) {
+        if (targetIds == null || targetIds.isEmpty()) {
+            return;
+        }
+        List<Job> activeJobs = jobMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Job>()
+                .eq(Job::getProjectId, projectId)
+                .in(Job::getJobType, java.util.Arrays.asList(jobTypes))
+                .in(Job::getStatus, java.util.Arrays.asList("PENDING", "RUNNING")));
+        if (activeJobs == null || activeJobs.isEmpty()) {
+            return;
+        }
+        List<Long> jobIds = activeJobs.stream().map(Job::getId).toList();
+        List<JobItem> busyItems = jobItemMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<JobItem>()
+                .in(JobItem::getJobId, jobIds)
+                .eq(JobItem::getTargetType, "SHOT")
+                .in(JobItem::getTargetId, targetIds)
+                .in(JobItem::getStatus, java.util.Arrays.asList("PENDING", "RUNNING")));
+        if (busyItems == null || busyItems.isEmpty()) {
+            return;
+        }
+        String ids = busyItems.stream().map(JobItem::getTargetId).distinct().map(String::valueOf).collect(java.util.stream.Collectors.joining("、"));
+        throw new BusinessException(ResultCode.JOB_TARGET_BUSY, "镜头 " + ids + " 已有进行中的生成，请等它结束后再提交");
     }
 
     private void validateShotIds(Long projectId, List<Long> shotIds) {

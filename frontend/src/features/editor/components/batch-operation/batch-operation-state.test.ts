@@ -7,6 +7,7 @@ import {
   type BatchScopeShot,
   buildBatchRequest,
   createInitialBatchState,
+  splitBusyTargets,
   summarizeBatchScope,
 } from './batch-operation-state'
 
@@ -149,6 +150,15 @@ describe('batch operation state', () => {
     )
     expect(summary.pendingCount).toBe(1)
     expect(summary.modelLabel).toBe('cogvideox-flash')
+  })
+
+  it('keeps generating shots out of a second submit', () => {
+    const shots: BatchScopeShot[] = [
+      { id: 1, imageStatus: 'GENERATING', shotNo: 1, videoStatus: 'NONE' },
+      { id: 2, imageStatus: 'FAILED', shotNo: 2, videoStatus: 'READY' },
+    ]
+    expect(splitBusyTargets(shots, 'image', [1, 2])).toEqual({ busy: [1], idle: [2] })
+    expect(splitBusyTargets(shots, 'video', [1, 2])).toEqual({ busy: [], idle: [1, 2] })
   })
 
   it('builds the batch request from state and ordered target ids', () => {

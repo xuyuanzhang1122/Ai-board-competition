@@ -38,7 +38,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -88,7 +90,7 @@ class BatchGenerationServiceTest {
         project.setUserId(42L);
         when(projectMapper.selectById(7L)).thenReturn(project);
 
-        doAnswer(invocation -> {
+        org.mockito.Mockito.lenient().doAnswer(invocation -> {
             Job job = invocation.getArgument(0);
             job.setId(501L);
             return 1;
@@ -196,6 +198,26 @@ class BatchGenerationServiceTest {
         prop.setProjectId(7L);
         return prop;
     }
+    @Test
+    void generateSingleShotRejectsAShotThatAlreadyHasAnActiveImageJob() {
+        var shot = new com.ym.ai_story_studio_server.entity.StoryboardShot();
+        shot.setId(10L);
+        shot.setProjectId(7L);
+        when(storyboardShotMapper.selectBatchIds(anyCollection())).thenReturn(List.of(shot));
+        Job active = new Job();
+        active.setId(9L);
+        when(jobMapper.selectList(any())).thenReturn(List.of(active));
+        JobItem item = new JobItem();
+        item.setTargetId(10L);
+        item.setStatus("RUNNING");
+        when(jobItemMapper.selectList(any())).thenReturn(List.of(item));
+
+        assertThatThrownBy(() -> service.generateSingleShot(7L, 10L, "16:9", "stub", null, null))
+                .isInstanceOf(com.ym.ai_story_studio_server.exception.BusinessException.class)
+                .hasMessageContaining("已有进行中的生成");
+        verify(mqProducer, never()).sendSingleShotImageTask(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
     @Test void singleVideoFreezesResolvedSelectedReferences() {
         var shot=new com.ym.ai_story_studio_server.entity.StoryboardShot();shot.setId(10L);shot.setProjectId(7L);
         when(storyboardShotMapper.selectById(10L)).thenReturn(shot);
