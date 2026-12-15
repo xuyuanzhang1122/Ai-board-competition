@@ -128,8 +128,17 @@ export function EditorPage() {
         setExportMenuOpen(false)
       }
     }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setExportMenuOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [exportMenuOpen])
 
   const handleUpdateProjectName = async (name: string) => {
@@ -181,8 +190,8 @@ export function EditorPage() {
 
   if (pageStatus === 'loading') {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_top,#eff6ff,white_48%)] text-sm text-slate-500">
-        <span className="size-7 animate-spin rounded-full border-2 border-sky-100 border-t-sky-500" />
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-[#14171c] text-sm text-[#aeb9c7]">
+        <span className="size-7 animate-spin rounded-full border-2 border-[#363f4b] border-t-[#59ded2]" />
         <span>正在加载项目、分镜与资产…</span>
       </div>
     )
@@ -190,7 +199,7 @@ export function EditorPage() {
 
   if (pageStatus === 'error') {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-white text-slate-700">
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-[#14171c] text-[#e8edf3]">
         <p className="text-base">{errorMessage ?? '项目加载失败'}</p>
         <Link to="/home">
           <Button icon={Home}>返回首页</Button>
@@ -201,7 +210,7 @@ export function EditorPage() {
 
   return (
     <div className="editor-workspace flex h-screen w-full flex-col overflow-hidden">
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
+      <header className="relative z-40 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <Link
             className="shrink-0 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
@@ -233,6 +242,9 @@ export function EditorPage() {
               导出项目
             </Button>
             <Button
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              aria-label="更多导出选项"
               className="h-8 rounded-l-none border-l-0"
               size="small"
               onClick={() => setExportMenuOpen((prev) => !prev)}
@@ -240,9 +252,14 @@ export function EditorPage() {
               ⋮
             </Button>
             {exportMenuOpen ? (
-              <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+              <div
+                className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                role="menu"
+              >
                 <button
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  role="menuitem"
+                  type="button"
                   onClick={handleExportAssets}
                 >
                   <Images className="size-4" />
@@ -250,6 +267,8 @@ export function EditorPage() {
                 </button>
                 <button
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  role="menuitem"
+                  type="button"
                   onClick={handleExportScripts}
                 >
                   <FileText className="size-4" />

@@ -206,6 +206,39 @@
   position: absolute;
   right: 0;
 }
+.toolbox-guide-model-select {
+  color-scheme: dark;
+  max-width: 240px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #364152;
+  border-radius: 10px;
+  background: #1f242c;
+  color: #eef2f6;
+  transition: border-color 0.15s;
+}
+.toolbox-guide-model-select:hover,
+.toolbox-guide-model-select:focus-within {
+  border-color: #59ded2;
+}
+.toolbox-guide-model-select select {
+  color-scheme: dark;
+  background: transparent;
+  color: #eef2f6;
+  padding: 6px 22px 6px 2px;
+}
+.toolbox-guide-model-select select:disabled {
+  color: #9aa5b5;
+  cursor: not-allowed;
+}
+.toolbox-guide-model-select select option {
+  background: #1f242c;
+  color: #eef2f6;
+}
+.toolbox-guide-model-select svg {
+  right: 10px;
+  color: #b7c2cf;
+}
 .toolbox-send {
   order: 4;
   flex: none;

@@ -83,7 +83,7 @@ export function PropBindingsCell({ bindings, shot }: PropBindingsCellProps) {
                 }}
               >
                 <span aria-hidden className="relative block h-14 w-[80px]">
-                  <span className="absolute -right-1 -top-1 z-10 flex size-5 items-center justify-center rounded-full bg-slate-900 text-[10px] font-semibold text-white">
+                  <span className="absolute right-0 top-0 z-10 flex size-5 items-center justify-center rounded-full bg-slate-900 text-[10px] font-semibold text-white">
                     {shot.props.length}
                   </span>
                   {shot.props.slice(0, 3).map((prop, index) => (
@@ -145,7 +145,7 @@ export function PropBindingsCell({ bindings, shot }: PropBindingsCellProps) {
                 />
                 <Popover.Close asChild>
                   <button
-                    className="mt-2 w-full rounded p-1 text-xs text-slate-500 hover:bg-slate-100"
+                    className="mt-2 w-full rounded p-1 text-xs text-[#aeb9c7] transition-colors hover:bg-[#343b44] hover:text-[#eef2f6]"
                     type="button"
                     onClick={restoreFocus}
                   >

@@ -60,7 +60,7 @@ export function BindingTile({
       </button>
       {onRemove ? (
         <ActionIcon
-          className="!absolute -right-1 -top-1 opacity-0 transition-opacity group-hover/tile:opacity-100"
+          className="!absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover/tile:opacity-100"
           color="red"
           icon={X}
           size="small"

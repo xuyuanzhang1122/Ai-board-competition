@@ -19,6 +19,7 @@ describe('unavailable single media actions', () => {
   it.each(['character', 'scene', 'prop'] as const)('disables %s generation and explains why', (assetType) => {
     const html = renderToStaticMarkup(<AssetCustomTab {...base} assetType={assetType} />)
     expect(html).toContain('暂不可用')
+    expect(html).toContain('1:1')
     expect(html).toMatch(/<button disabled="">AI 生成/)
   })
   it.each([ShotImageGeneratePanel, VideoGeneratePanel])('disables shot media generation and explains why', (Panel) => {

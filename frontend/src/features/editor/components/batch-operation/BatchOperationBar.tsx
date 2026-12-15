@@ -48,9 +48,15 @@ export function BatchOperationBar() {
     invertSelection()
   }
 
+  const closeBatch = () => {
+    setConflictNote(null)
+    batch.close()
+  }
+
   const openBatch = (type: 'image' | 'video') => {
     const model = type === 'image' ? shotImageModel : videoModel
     const ratios = getModelAspectRatios(type === 'image' ? 'IMAGE' : 'VIDEO', model)
+    setConflictNote(null)
     setFrozenShots(shots
       .filter((shot) => selectedShotIds.has(shot.id))
       .map((shot) => ({
@@ -93,7 +99,7 @@ export function BatchOperationBar() {
 
   return (
     <>
-      <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-2xl">
+      <div className="absolute bottom-4 left-1/2 z-40 max-w-[calc(100%-24px)] -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-2xl">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
             <CheckSquare className="size-4" />
@@ -143,11 +149,11 @@ export function BatchOperationBar() {
           width={520}
           footer={
             <div className="flex justify-end gap-2">
-              <Button onClick={batch.close}>
+              <Button onClick={closeBatch}>
                 {cancelButtonText}
               </Button>
               <Button
-                disabled={batch.state.submitting || scope.uniqueCount === 0}
+                disabled={batch.state.submitting || scope.pendingCount === 0}
                 loading={batch.state.submitting}
                 type="primary"
                 onClick={() => {
@@ -174,7 +180,7 @@ export function BatchOperationBar() {
               </Button>
             </div>
           }
-          onCancel={batch.close}
+          onCancel={closeBatch}
         >
           <div className="space-y-5 py-1">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700">
@@ -184,6 +190,9 @@ export function BatchOperationBar() {
               <p>模型：{scope.modelLabel}</p>
               <p>参数：{scope.parameterLabel}</p>
               <p>预算：{scope.budgetLabel}</p>
+              {scope.pendingCount === 0 ? (
+                <p>当前模式下没有待生成镜头，可切换为“全部生成”或调整勾选。</p>
+              ) : null}
               {conflictNote ? <p>{conflictNote}</p> : null}
             </div>
             <div>

@@ -152,8 +152,8 @@ export function AssetCustomTab({
 
         <div className="asset-description relative">
           {isParsing ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-slate-100/80">
-              <div className="flex items-center gap-2 text-slate-600">
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-[#181c22]/80 backdrop-blur-[1px]">
+              <div className="flex items-center gap-2 text-slate-200">
                 <Loader2 className="size-5 animate-spin" />
                 <span className="text-sm font-medium">
                   AI正在解析
@@ -194,10 +194,7 @@ export function AssetCustomTab({
       <div className="asset-generation-footer">
         <GenerationSettings
           pending={models.length === 0}
-          summary={
-            models.find((item) => item.code === modelCode)?.name ||
-            '尚无可用图片模型'
-          }
+          summary={`${models.find((item) => item.code === modelCode)?.name || '尚无可用图片模型'} · ${aspectRatio}`}
         >
           <Select
             disabled={modelsLoading || models.length === 0}

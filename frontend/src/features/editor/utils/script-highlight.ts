@@ -1,10 +1,10 @@
 export const HIGHLIGHT_COLORS = {
-  character: '#0891b2',
-  fieldKey: '#64748b',
-  prop: '#9333ea',
-  scene: '#ea580c',
-  shotLabel: '#0284c7',
-  voice: '#64748b',
+  character: '#38bdf8',
+  fieldKey: '#94a3b8',
+  prop: '#c084fc',
+  scene: '#fb923c',
+  shotLabel: '#60a5fa',
+  voice: '#94a3b8',
 } as const
 
 const LABEL_KEYS = ['画面构图', '人物动作', '对口型台词', '光影', '运镜细节']

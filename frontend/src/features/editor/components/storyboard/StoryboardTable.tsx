@@ -208,8 +208,8 @@ function StoryboardTableImpl({ assetDialogs }: StoryboardTableProps) {
   return (
     <section className="storyboard-surface relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border">
       {storyboardImport.importing || storyboardImport.supplementing ? (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-white/72 backdrop-blur-[3px]">
-          <div className="w-[min(420px,calc(100%-32px))] rounded-2xl border border-sky-100 bg-white/95 p-5 shadow-[0_24px_80px_rgba(56,189,248,0.18)]">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#14171c]/75 backdrop-blur-[3px]">
+          <div className="w-[min(420px,calc(100%-32px))] rounded-2xl border border-[#3c5268] bg-[#20252d]/95 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
             <div className="flex items-center gap-3">
               <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
                 <LoaderCircle className="size-5 animate-spin" />

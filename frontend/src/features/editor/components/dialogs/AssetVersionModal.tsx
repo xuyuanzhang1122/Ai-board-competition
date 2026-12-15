@@ -168,7 +168,7 @@ export function AssetVersionModal({ onClose, request }: AssetVersionModalProps) 
                     </span>
                   ) : null}
                   {isSelected ? (
-                    <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-sm font-medium text-slate-700">
+                    <span className="absolute inset-0 flex items-center justify-center bg-[#181c22]/75 text-sm font-medium text-[#eef2f6] backdrop-blur-[2px]">
                       <Loader2 className="mr-2 size-4 animate-spin" />
                       正在切换
                     </span>

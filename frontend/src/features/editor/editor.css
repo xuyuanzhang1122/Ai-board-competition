@@ -23,23 +23,26 @@
   background: var(--editor-surface);
   border-color: var(--editor-border);
 }
-.editor-workspace :is(section, header, [class*='bg-white']) {
+.editor-workspace :is(section, header, .bg-white) {
   background-color: var(--editor-surface);
   background-image: none;
 }
-.editor-workspace [class*='bg-slate-50'],
-.editor-workspace [class*='bg-slate-100'] {
+.editor-workspace .bg-slate-50,
+.editor-workspace .bg-slate-100 {
   background-color: #282b30;
+}
+.editor-workspace :is(.hover\:bg-slate-50, .hover\:bg-slate-50\/70, .hover\:bg-slate-100):hover {
+  background-color: #343940;
 }
 .editor-workspace [class*='text-slate-'],
 .editor-workspace [class*='text-gray-'] {
   color: var(--editor-muted);
 }
-.editor-workspace [class*='text-slate-800'],
-.editor-workspace [class*='text-slate-900'] {
+.editor-workspace .text-slate-800,
+.editor-workspace .text-slate-900 {
   color: #f4f4f5;
 }
-.editor-workspace [class*='border-'] {
+.editor-workspace :is(.border-slate-100, .border-slate-200, .border-slate-300) {
   border-color: var(--editor-border);
 }
 .editor-workspace button {
@@ -63,8 +66,8 @@
   background: #404349 !important;
   color: white !important;
 }
-.editor-workspace [class*='bg-blue-50'],
-.editor-workspace [class*='bg-sky-50'] {
+.editor-workspace .bg-blue-50,
+.editor-workspace .bg-sky-50 {
   background: #19313d;
 }
 .editor-workspace button:hover:not(:disabled) {
@@ -74,8 +77,30 @@
   outline: 2px solid #59ded2;
   outline-offset: -2px;
 }
+.editor-workspace :is(.ant-btn-dashed, .ant-btn-variant-dashed),
+body:has(.editor-workspace) .ant-modal :is(.ant-btn-dashed, .ant-btn-variant-dashed) {
+  background-color: #282b30 !important;
+  color: #d5dde6 !important;
+  border-color: #556070 !important;
+}
+.editor-workspace :is(.ant-btn-dashed, .ant-btn-variant-dashed, button.border-dashed):is(:hover, :focus, :focus-visible, :active):not(:disabled),
+body:has(.editor-workspace) .ant-modal :is(.ant-btn-dashed, .ant-btn-variant-dashed, button.border-dashed):is(:hover, :focus, :focus-visible, :active):not(:disabled) {
+  background-color: #343940 !important;
+  color: #eef2f6 !important;
+  border-color: #59ded2 !important;
+  box-shadow: none !important;
+}
+.editor-workspace :is(.ant-btn-dashed, .ant-btn-variant-dashed):focus:not(:focus-visible),
+body:has(.editor-workspace) .ant-modal :is(.ant-btn-dashed, .ant-btn-variant-dashed):focus:not(:focus-visible) {
+  outline: none !important;
+}
+.editor-workspace :is(.ant-btn-dashed, .ant-btn-variant-dashed, button.border-dashed):focus-visible:not(:disabled),
+body:has(.editor-workspace) .ant-modal :is(.ant-btn-dashed, .ant-btn-variant-dashed, button.border-dashed):focus-visible:not(:disabled) {
+  outline: 2px solid #59ded2 !important;
+  outline-offset: -2px !important;
+}
 .editor-workspace .media-panel {
-  min-height: calc(100vh - 60px);
+  min-height: 100%;
 }
 .editor-workspace .media-panel > header {
   position: sticky;
@@ -144,17 +169,13 @@
   display: none;
 }
 .generation-settings-popover {
-  position: absolute;
-  bottom: 45px;
-  right: 0;
-  z-index: 25;
-  width: min(296px, calc(var(--editor-panel-width) - 36px));
+  color-scheme: dark;
   padding: 18px;
   border: 1px solid #454950;
   border-radius: 16px;
   background: #292c32;
   color: #e4e5e7;
-  box-shadow: 0 12px 40px #0006;
+  box-shadow: 0 12px 40px #0008;
 }
 .generation-settings-popover h4 {
   margin: 0 0 14px;
@@ -218,9 +239,12 @@
 .prop-photo-menu li > button:first-child > :first-child {
   width: 64px;
   height: 64px;
-  border: 1px solid #969ca5;
+  border: 1px solid #3f4854;
   border-radius: 8px;
   background: #1b1e22;
+}
+.prop-photo-menu li > button:first-child:hover > :first-child {
+  border-color: #586575;
 }
 .prop-photo-menu li > button:first-child > span {
   font-size: 12px;
@@ -238,7 +262,7 @@
 .editor-workspace button {
   background-color: #282b30;
 }
-.editor-workspace :is(input, textarea) {
+.editor-workspace :is(input:not(.ant-select-input), textarea) {
   background-color: #17191c !important;
   color: #e4e5e7 !important;
 }
@@ -285,20 +309,16 @@
 .editor-side-panel input::placeholder {
   color: #a2a7b0;
 }
-.asset-detail-panel .generation-settings-popover {
-  left: 0;
-  right: auto;
-}
-.editor-workspace
+body:has(.editor-workspace)
   .generation-settings-popover
-  :is([class*='ant-select'], [class*='ant-select'] input) {
-  background-color: #292c32 !important;
-  color: #e4e5e7 !important;
+  :is(.ant-select, .ant-select-selector) {
+  background-color: #17191c !important;
+  color: #eef2f6 !important;
 }
 .editor-workspace
   :is(.ant-select, .ant-input) {
   background-color: #282b30 !important;
-  color: #e4e5e7 !important;
+  color: #eef2f6 !important;
   border-color: #44474e !important;
 }
 
@@ -375,10 +395,16 @@
   background: transparent !important;
 }
 
-.editor-workspace .ant-select-content,
 .editor-workspace .ant-select-suffix,
 .editor-workspace .ant-input-clear-icon {
-  color: var(--editor-muted);
+  color: #b7c2cf;
+}
+
+.editor-workspace .ant-tag,
+body:has(.editor-workspace) .ant-modal .ant-tag {
+  background: #2b333f !important;
+  color: #d5dde6 !important;
+  border-color: #414c5c !important;
 }
 
 .editor-workspace .media-panel > div > [role='status'] {
@@ -412,16 +438,52 @@ body:has(.editor-workspace) :is(.ant-modal-title, .ant-modal-close, .ant-modal-c
 body:has(.editor-workspace) .ant-modal :is([class*='text-slate-'], [class*='text-gray-']) {
   color: #d5dde6;
 }
-body:has(.editor-workspace) .ant-modal :is([class*='bg-white'], [class*='bg-slate-50'], [class*='bg-slate-100']) {
+body:has(.editor-workspace) .ant-modal :is(.text-slate-800, .text-slate-900) {
+  color: #f4f4f5;
+}
+body:has(.editor-workspace) .ant-modal :is(.bg-white, .bg-slate-50, .bg-slate-100) {
   background-color: #282b30;
 }
-body:has(.editor-workspace) .ant-modal [class*='border-slate-'],
-body:has(.editor-workspace) .ant-modal [class*='border-red-'] {
+body:has(.editor-workspace) .ant-modal .bg-slate-200 {
+  background-color: #343b46;
+  color: #eef2f6;
+}
+body:has(.editor-workspace) .ant-modal :is(.hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-slate-200):hover {
+  background-color: #343b46;
+}
+body:has(.editor-workspace) .ant-modal :is(.border-slate-100, .border-slate-200, .border-slate-300) {
   border-color: #454950;
 }
-body:has(.editor-workspace) .ant-modal [class*='bg-red-50'] {
+body:has(.editor-workspace) .ant-modal .bg-blue-50 {
+  background-color: #19313d;
+}
+body:has(.editor-workspace) .ant-modal .border-blue-200 {
+  border-color: #2c556b;
+}
+body:has(.editor-workspace) .ant-modal .text-blue-700 {
+  color: #93c5fd;
+}
+body:has(.editor-workspace) .ant-modal .bg-green-50 {
+  background-color: #163327;
+}
+body:has(.editor-workspace) .ant-modal .border-green-200 {
+  border-color: #255742;
+}
+body:has(.editor-workspace) .ant-modal .bg-purple-50 {
+  background-color: #281f3d;
+}
+body:has(.editor-workspace) .ant-modal .border-purple-200 {
+  border-color: #4b3975;
+}
+body:has(.editor-workspace) .ant-modal .border-red-200 {
+  border-color: #7f3942;
+}
+body:has(.editor-workspace) .ant-modal .bg-red-50 {
   background: #3a2428;
   color: #ffb4b8;
+}
+body:has(.editor-workspace) .ant-modal .hover\:bg-red-50:hover {
+  background-color: #4e2a33;
 }
 body:has(.editor-workspace) .ant-modal :is(.ant-btn-default, .ant-btn:not(.ant-btn-primary)) {
   background: #282b30;
@@ -437,24 +499,53 @@ body:has(.editor-workspace) .ant-modal .ant-btn-primary {
 }
 body:has(.editor-workspace) :is(.ant-select, .ant-input, .ant-input-number, .ant-input-affix-wrapper, .ant-input-number-input) {
   --ant-select-background-color: #17191c;
-  --ant-select-color: #e8edf3;
+  --ant-select-color: #eef2f6;
   --ant-select-border-color: #454950;
-  --ant-select-affix-color: #d5dde6;
+  --ant-select-affix-color: #b7c2cf;
   background: #17191c !important;
-  color: #e8edf3 !important;
+  color: #eef2f6 !important;
+  border-color: #454950 !important;
+  outline: none !important;
+}
+body:has(.editor-workspace) .ant-modal :is(input:not([type='checkbox']):not([type='radio']):not(.ant-select-input), textarea, .ant-input, .ant-input-number, .ant-input-number-input, .ant-select) {
+  background: #17191c !important;
+  color: #eef2f6 !important;
   border-color: #454950 !important;
 }
-body:has(.editor-workspace) .ant-select input,
+body:has(.editor-workspace) .ant-select:is(.ant-select-focused, .ant-select-open),
+body:has(.editor-workspace) .ant-modal .ant-select:is(.ant-select-focused, .ant-select-open),
+body:has(.editor-workspace) .ant-select:is(.ant-select-focused, .ant-select-open) .ant-select-selector {
+  --ant-select-border-color: #59ded2;
+  border-color: #59ded2 !important;
+  box-shadow: 0 0 0 2px rgba(89, 222, 210, 0.22) !important;
+  outline: none !important;
+}
+body:has(.editor-workspace) .ant-select :is(.ant-select-content, .ant-select-content-value, .ant-select-selection-item, .ant-select-selection-wrap) {
+  color: #eef2f6 !important;
+  opacity: 1 !important;
+}
+body:has(.editor-workspace) .ant-select.ant-select-open :is(.ant-select-content, .ant-select-content-value, .ant-select-selection-item) {
+  color: #eef2f6 !important;
+  opacity: 1 !important;
+}
+body:has(.editor-workspace) .ant-select :is(.ant-select-placeholder, .ant-select-selection-placeholder) {
+  color: #8f9aa8 !important;
+}
+body:has(.editor-workspace) .ant-select.ant-select-disabled :is(.ant-select-content, .ant-select-content-value, .ant-select-selection-item, .ant-select-placeholder) {
+  color: #8f9aa8 !important;
+  opacity: 0.75;
+}
+body:has(.editor-workspace) .ant-select :is(.ant-select-arrow, .ant-select-suffix, .ant-select-clear) {
+  color: #b7c2cf !important;
+}
+body:has(.editor-workspace) .ant-select :is(input, .ant-select-input),
+body:has(.editor-workspace) .ant-modal .ant-select :is(input, .ant-select-input),
 body:has(.editor-workspace) .ant-input-number input {
   background: transparent !important;
-  color: #e8edf3 !important;
+  border: 0 !important;
+  color: #eef2f6 !important;
 }
-body:has(.editor-workspace) .ant-modal :is(textarea, .ant-input, .ant-input-number, .ant-input-number-input, .ant-select) {
-  background: #17191c !important;
-  color: #e8edf3 !important;
-  border-color: #454950 !important;
-}
-body:has(.editor-workspace) .ant-modal :is(textarea, .ant-input)::placeholder {
+body:has(.editor-workspace) .ant-modal :is(input, textarea, .ant-input)::placeholder {
   color: #8b95a3;
 }
 body:has(.editor-workspace) .batch-mode-choices {
@@ -471,16 +562,37 @@ body:has(.editor-workspace) .batch-mode-choices .ant-btn {
 }
 body:has(.editor-workspace) :is(.ant-select-dropdown, .ant-dropdown-menu) {
   background: #20252d !important;
-  color: #e8edf3 !important;
-  border: 1px solid #454950;
+  color: #eef2f6 !important;
+  border: 1px solid #3c4552 !important;
+  outline: none !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
 }
-body:has(.editor-workspace) .ant-select-dropdown :is(.ant-select-item, .ant-select-item-option, .ant-select-item-option-content, .ant-dropdown-menu-item) {
-  color: #e8edf3 !important;
-  background: #20252d !important;
+body:has(.editor-workspace) .ant-select-dropdown :is(.ant-select-item, .ant-select-item-option, .ant-dropdown-menu-item) {
+  color: #eef2f6 !important;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
-body:has(.editor-workspace) .ant-select-dropdown :is(.ant-select-item-option-active, .ant-select-item-option-selected) {
-  background: #343940 !important;
-  color: #e8edf3 !important;
+body:has(.editor-workspace) .ant-select-dropdown .ant-select-item-option-content {
+  color: inherit !important;
+  background: transparent !important;
+  outline: none !important;
+}
+body:has(.editor-workspace) .ant-select-dropdown .ant-select-item-option-state {
+  color: #59ded2 !important;
+}
+body:has(.editor-workspace) .ant-select-dropdown .ant-select-item-option-active {
+  background: #2c333f !important;
+  color: #eef2f6 !important;
+}
+body:has(.editor-workspace) .ant-select-dropdown .ant-select-item-option-selected {
+  background: #25383e !important;
+  color: #eef2f6 !important;
+}
+body:has(.editor-workspace) .ant-select-dropdown .ant-select-item-option-selected.ant-select-item-option-active {
+  background: #2e454c !important;
+  color: #ffffff !important;
 }
 body:has(.editor-workspace) .app-confirm {
   background: #07080acc;

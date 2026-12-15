@@ -1,6 +1,6 @@
 import { Empty } from '@lobehub/ui'
 import { LoaderCircle, type LucideIcon } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 import { AssetHoverPreview } from '../storyboard/AssetHoverPreview'
 import { useHoverPreview } from '../storyboard/useHoverPreview'
@@ -21,13 +21,17 @@ export function AssetGrid<T extends DefaultPanelAsset>({
 }: AssetGridProps<T>) {
   const hover = useHoverPreview()
   const panelRef = useRef<HTMLDivElement>(null)
+  const [previewMaxWidth, setPreviewMaxWidth] = useState(760)
   const { key: _previewKey, ...previewProps } = hover.preview
 
-  const fixedPreviewPosition = () => {
+  const fixedPreviewLayout = () => {
     const panel = panelRef.current?.closest('aside') ?? panelRef.current
     const rect = panel?.getBoundingClientRect()
+    const availableLeft = (rect?.left ?? window.innerWidth) - 24
+    const maxWidth = Math.min(760, Math.max(280, availableLeft))
     return {
-      x: Math.max(12, (rect?.left ?? window.innerWidth) - 760 - 12),
+      maxWidth,
+      x: Math.max(12, (rect?.left ?? window.innerWidth) - maxWidth - 12),
       y: Math.max(12, (rect?.top ?? 0) + 12),
     }
   }
@@ -49,21 +53,27 @@ export function AssetGrid<T extends DefaultPanelAsset>({
               key={hoverKey}
               title={asset.name}
               type="button"
-              onClick={() => onAssetClick(asset)}
               onMouseLeave={hover.hidePreview}
+              onClick={() => {
+                hover.hidePreview()
+                onAssetClick(asset)
+              }}
               onMouseEnter={() => {
-                const position = fixedPreviewPosition()
+                const { maxWidth, x, y } = fixedPreviewLayout()
+                setPreviewMaxWidth(maxWidth)
                 hover.showPreviewAt({
                   description: asset.description,
                   imageUrl: asset.imageUrl,
                   key: hoverKey,
                   name: asset.name,
-                  ...position,
+                  x,
+                  y,
                 })
               }}
               onMouseMove={() => {
-                const position = fixedPreviewPosition()
-                hover.movePreviewTo(position.x, position.y)
+                const { maxWidth, x, y } = fixedPreviewLayout()
+                setPreviewMaxWidth(maxWidth)
+                hover.movePreviewTo(x, y)
               }}
             >
               <span className="relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition group-hover:border-slate-300 group-hover:shadow-sm">
@@ -100,7 +110,12 @@ export function AssetGrid<T extends DefaultPanelAsset>({
         })}
       </div>
 
-      <AssetHoverPreview {...previewProps} placement="fixed" variant="detail" />
+      <AssetHoverPreview
+        {...previewProps}
+        maxWidth={previewMaxWidth}
+        placement="fixed"
+        variant="detail"
+      />
     </>
   )
 }

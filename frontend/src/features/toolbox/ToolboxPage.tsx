@@ -186,11 +186,12 @@ export function ToolboxPage() {
     }
   }
   const modelSelect = (
-    <label className="toolbox-model-select">
+    <label className="toolbox-model-select toolbox-guide-model-select">
       <select aria-label="选择文字模型" disabled={availableModels.length === 0} value={model} onChange={(event) => setModel(event.target.value)}>
         {availableModels.length === 0 && <option value="">暂无可用文字模型</option>}
         {availableModels.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
       </select>
+      <ChevronDown aria-hidden size={15} />
     </label>
   )
   const guideActions = (

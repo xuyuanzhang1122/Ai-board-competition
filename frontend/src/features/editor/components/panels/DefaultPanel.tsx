@@ -72,7 +72,7 @@ function LibraryModalPlaceholder({
       onCancel={onClose}
     >
       <p className="py-8 text-center text-sm text-slate-500">
-        {label}库将在 4.5 接入；当前入口已按受控 Modal 契约预留。
+        {label}库暂未接入；当前入口已按受控 Modal 契约预留。
       </p>
     </Modal>
   )

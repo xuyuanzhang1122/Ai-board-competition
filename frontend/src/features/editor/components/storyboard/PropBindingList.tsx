@@ -10,12 +10,12 @@ interface PropBindingListProps {
 
 export function PropBindingList({ onOpen, onRemove, props }: PropBindingListProps) {
   return (
-    <ul aria-label="本镜道具" className="max-h-72 space-y-1 overflow-y-auto overscroll-contain">
+    <ul aria-label="本镜道具" className="max-h-72 overscroll-contain">
       {props.map((prop) => (
         <li className="flex items-center gap-2" key={prop.bindingId}>
           <button
             aria-label={`查看${prop.propName}`}
-            className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500"
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left focus-visible:outline-2 focus-visible:outline-blue-500"
             type="button"
             onClick={() => onOpen(prop.propId)}
           >
@@ -36,7 +36,7 @@ export function PropBindingList({ onOpen, onRemove, props }: PropBindingListProp
           </button>
           <button
             aria-label={`移除${prop.propName}`}
-            className="shrink-0 rounded p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-blue-500"
+            className="shrink-0 rounded p-2 text-[#ffc1d0] transition-colors hover:bg-[#4e2a33] hover:text-[#ffe4ec] focus-visible:outline-2 focus-visible:outline-blue-500"
             title="仅移除本镜绑定"
             type="button"
             onClick={(event) => {
