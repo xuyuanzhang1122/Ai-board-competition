@@ -136,6 +136,51 @@ export async function pollBatchJob(
   }
 }
 
+export interface BatchScopeShot {
+  id: number
+  imageStatus: 'FAILED' | 'GENERATING' | 'NONE' | 'READY'
+  shotNo: number
+  videoStatus: 'FAILED' | 'GENERATING' | 'NONE' | 'READY'
+}
+
+export interface BatchScopeSummary {
+  budgetLabel: string
+  frozenIds: number[]
+  modelLabel: string
+  parameterLabel: string
+  pendingCount: number
+  scopeLabel: string
+  uniqueCount: number
+}
+
+const needsGeneration = (status: BatchScopeShot['imageStatus']) =>
+  status === 'NONE' || status === 'FAILED'
+
+/** Freeze the checked shots for one batch confirmation. Selection changes after open do not enter this list. */
+export function summarizeBatchScope(
+  shots: BatchScopeShot[],
+  state: Pick<BatchGenerationState, 'aspectRatio' | 'count' | 'mode' | 'type'>,
+  model: string,
+): BatchScopeSummary {
+  const unique = new Map<number, BatchScopeShot>()
+  for (const shot of [...shots].sort((left, right) => left.shotNo - right.shotNo || left.id - right.id)) {
+    if (!unique.has(shot.id)) unique.set(shot.id, shot)
+  }
+  const list = [...unique.values()]
+  const pending = list.filter((shot) =>
+    needsGeneration(state.type === 'image' ? shot.imageStatus : shot.videoStatus),
+  )
+  return {
+    budgetLabel: '用户灵点预算为 0。供应商费用尚未核验，确认时不估算人民币。',
+    frozenIds: list.map((shot) => shot.id),
+    modelLabel: model || '未选择模型',
+    parameterLabel: `${state.aspectRatio}，每条 ${state.count} 个`,
+    pendingCount: state.mode === 'ALL' ? list.length : pending.length,
+    scopeLabel: list.length > 0 ? list.map((shot) => String(shot.shotNo)).join('、') : '无',
+    uniqueCount: list.length,
+  }
+}
+
 export function buildBatchRequest(
   state: BatchGenerationState,
   targetIds: number[],

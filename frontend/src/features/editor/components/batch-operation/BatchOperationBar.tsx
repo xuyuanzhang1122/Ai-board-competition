@@ -1,4 +1,5 @@
 import { Button, InputNumber, Modal, Select } from '@lobehub/ui'
+import { useState } from 'react'
 import {
   CheckSquare,
   Images,
@@ -11,8 +12,8 @@ import { getModelAspectRatios } from '@/features/toolbox/constants/toolbox-model
 
 import { useModelConfigStore } from '../../model-config-store'
 import { useEditorStore } from '../../store'
-import { selectedShotIdsInOrder } from '../storyboard/asset-binding-utils'
-import type { BatchAspectRatio } from './batch-operation-state'
+import type { BatchAspectRatio, BatchScopeShot } from './batch-operation-state'
+import { summarizeBatchScope } from './batch-operation-state'
 import { useBatchOperation } from './useBatchOperation'
 
 export function BatchOperationBar() {
@@ -28,6 +29,7 @@ export function BatchOperationBar() {
   const shotImageModel = useModelConfigStore((state) => state.shotImageModel)
   const videoModel = useModelConfigStore((state) => state.videoModel)
 
+  const [frozenShots, setFrozenShots] = useState<BatchScopeShot[]>([])
   const batch = useBatchOperation({
     batchGenerateShots,
     batchGenerateVideos,
@@ -48,8 +50,21 @@ export function BatchOperationBar() {
   const openBatch = (type: 'image' | 'video') => {
     const model = type === 'image' ? shotImageModel : videoModel
     const ratios = getModelAspectRatios(type === 'image' ? 'IMAGE' : 'VIDEO', model)
+    setFrozenShots(shots
+      .filter((shot) => selectedShotIds.has(shot.id))
+      .map((shot) => ({
+        id: shot.id,
+        imageStatus: shot.shotImage.status,
+        shotNo: shot.shotNo,
+        videoStatus: shot.video.status,
+      })))
     batch.open(type, (ratios.includes('16:9') ? '16:9' : ratios[0]) as BatchAspectRatio)
   }
+  const scope = summarizeBatchScope(
+    frozenShots,
+    batch.state,
+    batch.state.type === 'image' ? shotImageModel : videoModel,
+  )
 
   const confirmButtonText = batch.state.submitting
     ? `生成中… ${batch.state.seconds}s`
@@ -131,12 +146,10 @@ export function BatchOperationBar() {
                 {cancelButtonText}
               </Button>
               <Button
-                disabled={batch.state.submitting}
+                disabled={batch.state.submitting || scope.uniqueCount === 0}
                 loading={batch.state.submitting}
                 type="primary"
-                onClick={() =>
-                  void batch.submit(selectedShotIdsInOrder(shots, selectedShotIds))
-                }
+                onClick={() => void batch.submit(scope.frozenIds)}
               >
                 {confirmButtonText}
               </Button>
@@ -145,6 +158,14 @@ export function BatchOperationBar() {
           onCancel={batch.close}
         >
           <div className="space-y-5 py-1">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700">
+              <p>勾选范围：镜号 {scope.scopeLabel}</p>
+              <p>去重后镜头：{scope.uniqueCount} 条。打开确认框时已冻结，之后改勾选不会改变这次提交。</p>
+              <p>本次预计生成：{scope.pendingCount} 条。缺失生成会跳过已完成和生成中的镜头。</p>
+              <p>模型：{scope.modelLabel}</p>
+              <p>参数：{scope.parameterLabel}</p>
+              <p>预算：{scope.budgetLabel}</p>
+            </div>
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">画面比例</label>
               <Select
