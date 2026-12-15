@@ -11,7 +11,7 @@
 | 8f89b27 | 确认分镜后「导入分镜编辑页」，编辑页接入 Agnes/智谱分镜图与视频 |
 | 6bdfff0 | 分镜视频接受本地 `/uploads` 参考图；RabbitMQ publisher confirm 代码内开启；修复双重 ack；未知项目风格不再阻塞；只读提示词框适配深色主题；预览成片支持本地视频 |
 | 7a8f08b | 引导页列出「角色、道具与场景介绍」；编辑页「一键生成角色、道具与场景形象」及单个「按介绍生成形象/背景」；分镜图/视频提示词带入绑定资产描述；图片限流默认提高到 60/小时、600/天（视频 3/小时、40/天） |
-| （本提交） | 交接文档 + 八仙过海本地备选素材包 `backend/src/main/resources/guided-backup/eight-immortals/`（尚未接入代码） |
+| a29278e 及之后 | 交接文档 + 八仙过海备选素材清单 `backend/src/main/resources/guided-backup/eight-immortals/manifest.json`（尚未接入代码） |
 
 测试（7a8f08b）：后端 305 通过（`AiStoryStudioServerApplicationTests.contextLoads` 在本地需排除），前端 type-check + 382 测试 + build 通过。
 
@@ -26,7 +26,7 @@
 并显示按钮，点击后直接把本地准备好的素材显示上去。
 
 建议实现：
-- 素材包：`backend/src/main/resources/guided-backup/eight-immortals/manifest.json` + 24 个 `.b64` 文件（8 角色、8 道具、3 场景、4 分镜图 JPEG、1 条分镜视频 MP4，均为 base64 文本）。manifest 里有 type/order/name/file/contentType，`label` 为「预生成/历史结果」。原图（PNG）在 box 的 `/workspace/ai-board-media/backup-assets/`。
+- 素材：仓库里只有清单 `backend/src/main/resources/guided-backup/eight-immortals/manifest.json`（type/order/name/file/contentType，`label` 为「预生成/历史结果」）。素材文件本身（8 角色、8 道具、3 场景 PNG，4 张分镜图，1 条分镜视频 MP4）在 Google Drive：https://drive.google.com/file/d/1Pqw2BIcEpwdpmP27qEUg4usAT6L8xOja/view （aiboard-backup-assets-eight-immortals.tar.gz，约 35 MB）。接入时可压成 JPEG 放进 resources 或部署到服务器 `/var/lib/aiboard/uploads`，并让 manifest 的 file 字段对应。
 - 后端：新增 guided-backup 服务，按 topicId 读取 manifest，解码后写入本地存储（`/uploads/...`），按名字匹配资产/按 order 匹配镜头，名字不匹配时按顺序/类型兜底，不得崩溃；提供单项套用与「全部套用」接口；写入时标记来源 预生成/历史结果，并让后续迟到的实时结果不覆盖（或忽略）。
 - 前端（编辑页引导模式）：图片 pending 超过约 45 秒、视频超过约 90 秒、或失败时显示上述提示与「使用本地备选方案」按钮；引导面板常驻一个小链接供评委不想等时手动使用；套用后的缩略图加「预生成/历史结果」角标，历史记录同样标注。
 - 无素材包的题目（戚继光、苏轼）不显示按钮或提示暂无备选；以后可按同格式补包。
