@@ -886,16 +886,21 @@ public class MQConsumer {
                         throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.AI_SERVICE_ERROR, "无法获取有效的图片数据");
                     }
 
-                    // 8. 使用第一张图片更新缩略图URL（始终回写到项目角色，关联库存在时同步更新库）
+                    // 8. 使用第一张图片更新缩略图URL（若已套用本地备选方案，则不覆盖）
                     String primaryOssUrl = ossUrls.get(0);
-                    projectCharacter.setThumbnailUrl(primaryOssUrl);
-                    projectCharacterMapper.updateById(projectCharacter);
-                    if (!isCustomCharacter) {
-                        character.setThumbnailUrl(primaryOssUrl);
-                        characterLibraryMapper.updateById(character);
-                        log.info("角色库图片更新成功 - characterId: {}, ossUrl: {}", character.getId(), primaryOssUrl);
+                    ProjectCharacter latestChar = projectCharacterMapper.selectById(projectCharacterId);
+                    if (latestChar != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestChar.getThumbnailUrl())) {
+                        log.info("项目角色已套用本地备选素材，跳过迟到的实时覆盖 - projectCharacterId: {}", projectCharacterId);
+                    } else {
+                        projectCharacter.setThumbnailUrl(primaryOssUrl);
+                        projectCharacterMapper.updateById(projectCharacter);
+                        if (!isCustomCharacter) {
+                            character.setThumbnailUrl(primaryOssUrl);
+                            characterLibraryMapper.updateById(character);
+                            log.info("角色库图片更新成功 - characterId: {}, ossUrl: {}", character.getId(), primaryOssUrl);
+                        }
+                        log.info("角色图片保存成功 - projectCharacterId: {}, ossUrl: {}", projectCharacterId, primaryOssUrl);
                     }
-                    log.info("角色图片保存成功 - projectCharacterId: {}, ossUrl: {}", projectCharacterId, primaryOssUrl);
 
                     log.info("角色图片生成成功 - projectCharacterId: {}, 总图片数: {}, 主图: {}", 
                             projectCharacterId, ossUrls.size(), primaryOssUrl);
@@ -1038,24 +1043,29 @@ public class MQConsumer {
                     // 8. 上传到OSS
                     String ossUrl = processImageAndUploadToOss(imageData, jobId, i);
 
-                    // 9. 保存缩略图URL（优先保存到项目场景，并清除旧的预生成标记）
-                    projectScene.setThumbnailUrl(ossUrl);
-                    if (projectScene.getDisplayName() != null && projectScene.getDisplayName().contains("预生成/历史结果")) {
-                        projectScene.setDisplayName(projectScene.getDisplayName()
-                                .replace("（预生成/历史结果）", "")
-                                .replace("(预生成/历史结果)", "")
-                                .trim());
-                    }
-                    if (projectScene.getOverrideDescription() != null && projectScene.getOverrideDescription().contains("预生成/历史结果")) {
-                        projectScene.setOverrideDescription(projectScene.getOverrideDescription()
-                                .replace("[参考图来源：预生成/历史结果]", "")
-                                .trim());
-                    }
-                    projectSceneMapper.updateById(projectScene);
-                    // 如果关联了场景库，也更新场景库
-                    if (scene != null) {
-                        scene.setThumbnailUrl(ossUrl);
-                        sceneLibraryMapper.updateById(scene);
+                    // 9. 保存缩略图URL（若已套用本地备选方案，则不覆盖）
+                    ProjectScene latestScene = projectSceneMapper.selectById(projectSceneId);
+                    if (latestScene != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestScene.getThumbnailUrl())) {
+                        log.info("项目场景已套用本地备选素材，跳过迟到的实时覆盖 - projectSceneId: {}", projectSceneId);
+                    } else {
+                        projectScene.setThumbnailUrl(ossUrl);
+                        if (projectScene.getDisplayName() != null && projectScene.getDisplayName().contains("预生成/历史结果")) {
+                            projectScene.setDisplayName(projectScene.getDisplayName()
+                                    .replace("（预生成/历史结果）", "")
+                                    .replace("(预生成/历史结果)", "")
+                                    .trim());
+                        }
+                        if (projectScene.getOverrideDescription() != null && projectScene.getOverrideDescription().contains("预生成/历史结果")) {
+                            projectScene.setOverrideDescription(projectScene.getOverrideDescription()
+                                    .replace("[参考图来源：预生成/历史结果]", "")
+                                    .trim());
+                        }
+                        projectSceneMapper.updateById(projectScene);
+                        // 如果关联了场景库，也更新场景库
+                        if (scene != null) {
+                            scene.setThumbnailUrl(ossUrl);
+                            sceneLibraryMapper.updateById(scene);
+                        }
                     }
 
                     log.info("场景图片生成成功 - projectSceneId: {}, ossUrl: {}", projectSceneId, ossUrl);
@@ -1203,13 +1213,18 @@ public class MQConsumer {
                         throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.AI_SERVICE_ERROR, "无法获取有效的图片数据");
                     }
 
-                    // 8. 项目道具始终保存主图；关联库存在时同步更新库主图
+                    // 8. 项目道具始终保存主图（若已套用本地备选方案，则不覆盖）
                     String primaryOssUrl = ossUrls.get(0);
-                    projectProp.setThumbnailUrl(primaryOssUrl);
-                    projectPropMapper.updateById(projectProp);
-                    if (prop != null) {
-                        prop.setThumbnailUrl(primaryOssUrl);
-                        propLibraryMapper.updateById(prop);
+                    ProjectProp latestProp = projectPropMapper.selectById(projectPropId);
+                    if (latestProp != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestProp.getThumbnailUrl())) {
+                        log.info("项目道具已套用本地备选素材，跳过迟到的实时覆盖 - projectPropId: {}", projectPropId);
+                    } else {
+                        projectProp.setThumbnailUrl(primaryOssUrl);
+                        projectPropMapper.updateById(projectProp);
+                        if (prop != null) {
+                            prop.setThumbnailUrl(primaryOssUrl);
+                            propLibraryMapper.updateById(prop);
+                        }
                     }
 
                     log.info("道具图片生成成功 - projectPropId: {}, 总图片数: {}, 主图: {}",

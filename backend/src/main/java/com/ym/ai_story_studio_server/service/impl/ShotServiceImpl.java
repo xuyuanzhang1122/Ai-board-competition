@@ -1142,7 +1142,7 @@ public class ShotServiceImpl implements ShotService {
         AssetStatusVO base = status != null ? status : createEmptyAssetStatus();
         if (generating) {
             return new AssetStatusVO(base.assetId(), base.currentVersionId(), base.currentUrl(),
-                    "GENERATING", base.totalVersions());
+                    "GENERATING", base.totalVersions(), base.errorMessage(), base.sourceLabel());
         }
         return base;
     }
@@ -1151,10 +1151,10 @@ public class ShotServiceImpl implements ShotService {
         AssetStatusVO base = status != null ? status : createEmptyAssetStatus();
         if (generating) {
             return new AssetStatusVO(base.assetId(), base.currentVersionId(), base.currentUrl(),
-                    "GENERATING", base.totalVersions());
+                    "GENERATING", base.totalVersions(), base.errorMessage(), base.sourceLabel());
         }
         if (base.currentVersionId() == null && failed) {
-            return new AssetStatusVO(null, null, null, "FAILED", 0, errorMessage);
+            return new AssetStatusVO(null, null, null, "FAILED", 0, errorMessage, null);
         }
         return base;
     }
@@ -1328,8 +1328,11 @@ public class ShotServiceImpl implements ShotService {
             }
             AssetVersion latest = versions.stream()
                     .max(java.util.Comparator.comparing(AssetVersion::getVersionNo)).orElse(null);
+            String sourceLabel = com.ym.ai_story_studio_server.conversation.GuidedBackupService
+                    .extractSourceLabel(latest.getParamsJson(), latest.getUrl());
             result.put(entry.getKey(), new AssetStatusVO(
-                    asset.getId(), latest.getId(), latest.getUrl(), latest.getStatus(), versions.size()));
+                    asset.getId(), latest.getId(), latest.getUrl(), latest.getStatus(),
+                    versions.size(), null, sourceLabel));
         }
         return result;
     }
