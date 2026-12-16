@@ -449,6 +449,27 @@ public class AsyncVideoTaskService {
         log.info("jobId: {}, userId: {}", jobId, userId);
 
         try {
+            // 若该任务或对应分镜子项已被取消（例如已套用本地备选方案），忽略迟到的实时结果，不写回不覆盖
+            Long targetShotId = completionContext != null ? completionContext.shotId() : null;
+            Job latestJob = jobId == null ? null : jobMapper.selectById(jobId);
+            if (latestJob != null && "CANCELED".equals(latestJob.getStatus())) {
+                log.info("视频任务已被取消，忽略迟到结果 - jobId: {}, shotId: {}", jobId, targetShotId);
+                return;
+            }
+            if (jobId != null && targetShotId != null) {
+                JobItem latestItem = jobItemMapper.selectOne(
+                        new LambdaQueryWrapper<JobItem>()
+                                .eq(JobItem::getJobId, jobId)
+                                .eq(JobItem::getTargetType, "SHOT")
+                                .eq(JobItem::getTargetId, targetShotId)
+                                .last("LIMIT 1")
+                );
+                if (latestItem != null && "CANCELED".equals(latestItem.getStatus())) {
+                    log.info("视频子任务已被取消，忽略迟到结果 - jobId: {}, shotId: {}", jobId, targetShotId);
+                    return;
+                }
+            }
+
             // 0. 幂等检查:该上游任务此前是否已经落过资产(服务重启恢复轮询、
             // 消息重投递等场景可能让同一个apiTaskId的成功回调被触发第二次)。
             // 命中则复用已有OSS URL,不再重新下载/上传/扣费,避免在OSS中留下

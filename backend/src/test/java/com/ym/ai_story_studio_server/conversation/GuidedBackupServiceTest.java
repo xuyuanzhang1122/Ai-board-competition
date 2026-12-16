@@ -169,6 +169,7 @@ class GuidedBackupServiceTest {
         Job activeJob = new Job();
         activeJob.setId(500L);
         activeJob.setProjectId(20L);
+        activeJob.setJobType("BATCH_GEN_SHOT_IMG");
         activeJob.setStatus("RUNNING");
         JobItem activeItem = new JobItem();
         activeItem.setId(501L);
@@ -207,7 +208,7 @@ class GuidedBackupServiceTest {
     }
 
     @Test
-    void applySingleShotVideoFallsBackToFirstAvailableVideoWhenShotHasNone() {
+    void applySingleShotVideoDoesNotReuseShot1VideoForShot2() {
         Project project = guidedProject(30L, 1L, "eight-immortals");
         when(projectMapper.selectById(30L)).thenReturn(project);
 
@@ -216,6 +217,27 @@ class GuidedBackupServiceTest {
         shot2.setProjectId(30L);
         shot2.setShotNo(2);
         when(storyboardShotMapper.selectList(any())).thenReturn(List.of(shot2));
+        when(jobMapper.selectList(any())).thenReturn(List.of());
+
+        GuidedBackupService.ApplyResultVO res = service.apply(1L, 30L, "SHOT_VIDEO", 402L);
+
+        assertEquals(0, res.appliedShotVideos());
+        assertTrue(res.appliedUrls().isEmpty());
+        assertNotNull(res.message());
+        assertTrue(res.message().contains("暂无预生成视频"));
+        verify(storageService, never()).uploadAsset(any(), anyString(), anyString());
+    }
+
+    @Test
+    void applySingleShotImageOnlyCancelsImageJobsNotVideoJobsAndReusesCachedFile() {
+        Project project = guidedProject(31L, 1L, "eight-immortals");
+        when(projectMapper.selectById(31L)).thenReturn(project);
+
+        StoryboardShot shot1 = new StoryboardShot();
+        shot1.setId(401L);
+        shot1.setProjectId(31L);
+        shot1.setShotNo(1);
+        when(storyboardShotMapper.selectList(any())).thenReturn(List.of(shot1));
         when(storageService.uploadAsset(any(InputStream.class), anyString(), anyString()))
                 .thenAnswer(inv -> "/uploads/assets/test/" + inv.getArgument(1, String.class));
         when(assetMapper.insert(any(Asset.class))).thenAnswer(inv -> {
@@ -229,43 +251,55 @@ class GuidedBackupServiceTest {
             return 1;
         });
         when(assetRefMapper.selectOne(any())).thenReturn(null);
-        when(jobMapper.selectList(any())).thenReturn(List.of());
 
-        GuidedBackupService.ApplyResultVO res = service.apply(1L, 30L, "SHOT_VIDEO", 402L);
+        Job videoJob = new Job();
+        videoJob.setId(600L);
+        videoJob.setProjectId(31L);
+        videoJob.setJobType("SINGLE_SHOT_VIDEO");
+        videoJob.setStatus("RUNNING");
+        Job imageJob = new Job();
+        imageJob.setId(601L);
+        imageJob.setProjectId(31L);
+        imageJob.setJobType("BATCH_GEN_SHOT_IMG");
+        imageJob.setStatus("RUNNING");
+        JobItem imageItem = new JobItem();
+        imageItem.setId(602L);
+        imageItem.setJobId(601L);
+        imageItem.setTargetType("SHOT");
+        imageItem.setTargetId(401L);
+        imageItem.setStatus("RUNNING");
 
-        assertEquals(1, res.appliedShotVideos());
-        assertNotNull(res.appliedUrls().get("SHOT_VIDEO:402"));
-        assertTrue(res.appliedUrls().get("SHOT_VIDEO:402").contains("shot-01.mp4"));
+        when(jobMapper.selectList(any())).thenReturn(List.of(videoJob, imageJob));
+        when(jobItemMapper.selectList(any())).thenReturn(List.of(imageItem));
+
+        service.apply(1L, 31L, "SHOT_IMAGE", 401L);
+        service.apply(1L, 31L, "SHOT_IMAGE", 401L);
+
+        // 视频任务不应被图片套用取消
+        assertEquals("RUNNING", videoJob.getStatus());
+        assertEquals("CANCELED", imageJob.getStatus());
+        // 第二次套用复用已上传文件，只上传一次
+        verify(storageService, org.mockito.Mockito.times(1)).uploadAsset(any(), anyString(), anyString());
     }
 
     @Test
-    void lateRealtimeResultDoesNotOverwriteGuidedBackupAsset() {
+    void newRealtimeGenerationAfterBackupCanWriteNewAssetVersion() {
         AssetCreationService creationService = new AssetCreationService(
                 assetMapper, assetVersionMapper, storageProperties);
 
-        Asset backupAsset = new Asset();
-        backupAsset.setId(9001L);
-        backupAsset.setOwnerType("SHOT");
-        backupAsset.setOwnerId(401L);
-        backupAsset.setAssetType("SHOT_IMG");
+        when(assetMapper.insert(any(Asset.class))).thenAnswer(inv -> {
+            Asset a = inv.getArgument(0);
+            a.setId(9100L);
+            return 1;
+        });
 
-        AssetVersion backupVersion = new AssetVersion();
-        backupVersion.setId(9002L);
-        backupVersion.setAssetId(9001L);
-        backupVersion.setStatus("READY");
-        backupVersion.setUrl("/uploads/assets/guided_backup_eight-immortals_shot-01.jpg");
-        backupVersion.setParamsJson("{\"origin\":\"GUIDED_BACKUP\",\"label\":\"预生成/历史结果\"}");
-
-        when(assetMapper.selectList(any())).thenReturn(List.of(backupAsset));
-        when(assetVersionMapper.selectList(any())).thenReturn(List.of(backupVersion));
-
-        Asset returned = creationService.createAssetWithVersion(
+        Asset created = creationService.createAssetWithVersion(
                 20L, "SHOT", 401L, "SHOT_IMG",
-                "/uploads/assets/late-realtime.png", "prompt", "agnes", "16:9", 1L, null);
+                "/uploads/assets/new-realtime.png", "prompt", "agnes", "16:9", 1L, null);
 
-        assertEquals(9001L, returned.getId());
-        verify(assetMapper, never()).insert(any(Asset.class));
-        verify(assetVersionMapper, never()).insert(any(AssetVersion.class));
+        assertEquals(9100L, created.getId());
+        verify(assetMapper).insert(any(Asset.class));
+        verify(assetVersionMapper).insert(any(AssetVersion.class));
     }
 
     private Project guidedProject(Long id, Long userId, String topicId) {

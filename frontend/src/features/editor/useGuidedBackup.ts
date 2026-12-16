@@ -88,7 +88,11 @@ export function useGuidedBackup(projectId: number | null) {
           store.fetchScenes(),
           store.fetchShots(),
         ])
-        notify.success(`已套用本地备选方案（${result.label || '预生成/历史结果'}）`)
+        if (result.message) {
+          notify.info(result.message)
+        } else {
+          notify.success(`已套用本地备选方案（${result.label || '预生成/历史结果'}）`)
+        }
         return result
       } catch (error) {
         notify.error(error instanceof Error ? error.message : '套用本地备选方案失败')

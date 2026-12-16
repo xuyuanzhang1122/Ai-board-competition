@@ -1304,11 +1304,15 @@ public class ShotServiceImpl implements ShotService {
             return result;
         }
 
-        // 每个 owner 取 createdAt 最新的资产（等价旧逻辑 order by created_at desc limit 1）
+        // 每个 owner 取 createdAt 最新的资产（同时间戳时取 id 更大者）
         Map<Long, Asset> latestAssetByOwner = new java.util.HashMap<>();
         for (Asset asset : assets) {
             Asset current = latestAssetByOwner.get(asset.getOwnerId());
-            if (current == null || isAfter(asset.getCreatedAt(), current.getCreatedAt())) {
+            if (current == null
+                    || isAfter(asset.getCreatedAt(), current.getCreatedAt())
+                    || (java.util.Objects.equals(asset.getCreatedAt(), current.getCreatedAt())
+                        && asset.getId() != null
+                        && (current.getId() == null || asset.getId() > current.getId()))) {
                 latestAssetByOwner.put(asset.getOwnerId(), asset);
             }
         }

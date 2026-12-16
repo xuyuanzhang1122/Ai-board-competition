@@ -102,14 +102,6 @@ public class AssetCreationService {
             }
         }
 
-        // 若该目标已套用本地备选方案，防止后续迟到的实时任务结果覆盖备选展示
-        Asset existingBackup = findGuidedBackupAsset(ownerType, ownerId, assetType);
-        if (existingBackup != null) {
-            log.info("目标已套用本地备选素材，忽略迟到的实时生成写入 - ownerType: {}, ownerId: {}, assetType: {}, backupAssetId: {}",
-                    ownerType, ownerId, assetType, existingBackup.getId());
-            return existingBackup;
-        }
-
         log.debug("创建资产 - ownerType: {}, ownerId: {}, assetType: {}", ownerType, ownerId, assetType);
 
         // 1. 创建Asset主记录
@@ -169,36 +161,5 @@ public class AssetCreationService {
     private String getStorageProvider() {
         String provider = storageProperties.getProvider();
         return provider == null || provider.isBlank() ? "LOCAL" : provider.toUpperCase();
-    }
-
-    private Asset findGuidedBackupAsset(String ownerType, Long ownerId, String assetType) {
-        if (ownerType == null || ownerId == null || assetType == null) {
-            return null;
-        }
-        java.util.List<Asset> assets = assetMapper.selectList(
-                new LambdaQueryWrapper<Asset>()
-                        .eq(Asset::getOwnerType, ownerType)
-                        .eq(Asset::getOwnerId, ownerId)
-                        .eq(Asset::getAssetType, assetType)
-                        .orderByDesc(Asset::getId)
-        );
-        if (assets == null || assets.isEmpty()) {
-            return null;
-        }
-        for (Asset asset : assets) {
-            java.util.List<AssetVersion> versions = assetVersionMapper.selectList(
-                    new LambdaQueryWrapper<AssetVersion>()
-                            .eq(AssetVersion::getAssetId, asset.getId())
-                            .eq(AssetVersion::getStatus, "READY")
-            );
-            if (versions == null) continue;
-            for (AssetVersion v : versions) {
-                if (com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupParamsJson(v.getParamsJson())
-                        || com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(v.getUrl())) {
-                    return asset;
-                }
-            }
-        }
-        return null;
     }
 }

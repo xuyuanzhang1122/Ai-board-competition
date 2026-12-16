@@ -1,6 +1,7 @@
 import { ActionIcon } from '@lobehub/ui'
 import { ImageOff, X } from 'lucide-react'
 
+import { GUIDED_BACKUP_LABEL, isGuidedBackupUrl } from '../../guided-backup'
 import { AssetHoverPreview } from './AssetHoverPreview'
 import { useHoverPreview } from './useHoverPreview'
 
@@ -28,6 +29,7 @@ export function BindingTile({
   const { hidePreview, movePreview, preview, showPreview } = useHoverPreview()
   const pending = preview.key === previewKey && !preview.visible
   const { key: _previewKey, ...previewProps } = preview
+  const effectiveBadge = badge || (isGuidedBackupUrl(imageUrl) ? GUIDED_BACKUP_LABEL : undefined)
 
   return (
     <div
@@ -58,9 +60,13 @@ export function BindingTile({
         ) : (
           <ImageOff aria-hidden className="size-5 text-slate-300" />
         )}
-        {badge ? (
-          <span className="absolute bottom-0.5 left-0.5 max-w-[92%] truncate rounded bg-amber-900/80 px-1 py-0.5 text-[9px] font-medium leading-none text-amber-50">
-            {badge}
+        {effectiveBadge ? (
+          <span
+            className="pointer-events-none absolute bottom-0.5 left-0.5 max-w-[92%] truncate rounded bg-amber-900/85 px-1 py-0.5 text-[9px] font-medium leading-none text-amber-50"
+            data-testid="binding-tile-backup-badge"
+            title={effectiveBadge}
+          >
+            {effectiveBadge}
           </span>
         ) : null}
         {pending ? <span className="asset-thumb-wiper absolute inset-0" /> : null}

@@ -1,7 +1,7 @@
 import { Button, Modal, Segmented } from '@lobehub/ui'
 import { Sparkles } from 'lucide-react'
 import type { ComponentType } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { notify } from '@/shared/feedback/feedback'
 
@@ -115,6 +115,7 @@ export function DefaultPanel({
   const [openLibrary, setOpenLibrary] = useState<DefaultPanelAssetType | null>(null)
   const [submittingBatch, setSubmittingBatch] = useState(false)
   const [hadAssetFailure, setHadAssetFailure] = useState(false)
+  const prevGeneratingAssetKeysRef = useRef<Set<string>>(new Set())
   const backup = useGuidedBackup(projectId)
   const generatingAssetIds = useMemo(() => {
     const generating = {
@@ -235,6 +236,33 @@ export function DefaultPanel({
 
   const assetPendingTimedOut = usePendingTimeout(anyAssetGenerating, GUIDED_IMAGE_TIMEOUT_MS)
   const showBackupFallbackPrompt = backup.available && (assetPendingTimedOut || hadAssetFailure)
+
+  // 检测后台角色/道具/场景任务结束但对应资产依然缺失图片（说明后台生成失败）
+  useEffect(() => {
+    const currentKeys = new Set<string>()
+    generatingAssetIds.characters.forEach((id) => currentKeys.add(`character:${id}`))
+    generatingAssetIds.props.forEach((id) => currentKeys.add(`prop:${id}`))
+    generatingAssetIds.scenes.forEach((id) => currentKeys.add(`scene:${id}`))
+
+    const prevKeys = prevGeneratingAssetKeysRef.current
+    if (prevKeys.size > 0) {
+      for (const key of prevKeys) {
+        if (!currentKeys.has(key)) {
+          const [kind, idStr] = key.split(':')
+          const id = Number(idStr)
+          const stillMissing =
+            (kind === 'character' && missingCharacterIds.includes(id)) ||
+            (kind === 'prop' && missingPropIds.includes(id)) ||
+            (kind === 'scene' && missingSceneIds.includes(id))
+          if (stillMissing) {
+            setHadAssetFailure(true)
+            break
+          }
+        }
+      }
+    }
+    prevGeneratingAssetKeysRef.current = currentKeys
+  }, [generatingAssetIds, missingCharacterIds, missingPropIds, missingSceneIds])
 
   const closeLibrary = () => setOpenLibrary(null)
   const openAssetEditor = (assetType: DefaultPanelAssetType) =>

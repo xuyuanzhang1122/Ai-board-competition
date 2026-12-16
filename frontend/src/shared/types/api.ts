@@ -182,6 +182,7 @@ export interface GuidedBackupApplyResultVO {
   appliedShotVideos: number
   appliedUrls: Record<string, string>
   label: string
+  message?: string | null
   scope: string
   topicId: string
 }

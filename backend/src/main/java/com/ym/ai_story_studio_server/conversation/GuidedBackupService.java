@@ -67,6 +67,22 @@ public class GuidedBackupService {
     public static final String BACKUP_FILENAME_PREFIX = "guided_backup_";
 
     private static final String CLASSPATH_ROOT = "guided-backup/";
+    private static final int APPLY_RATE_LIMIT_PER_MINUTE = 20;
+    private static final long RATE_WINDOW_MS = 60_000L;
+
+    private static final Set<String> SHOT_IMG_JOB_TYPES = Set.of("BATCH_GEN_SHOT_IMG");
+    private static final Set<String> SHOT_VIDEO_JOB_TYPES = Set.of("BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
+    private static final Set<String> CHAR_JOB_TYPES = Set.of("BATCH_GEN_CHAR_IMG");
+    private static final Set<String> PROP_JOB_TYPES = Set.of("BATCH_GEN_PROP_IMG");
+    private static final Set<String> SCENE_JOB_TYPES = Set.of("BATCH_GEN_SCENE_IMG");
+    private static final Set<String> ASSET_JOB_TYPES = Set.of("BATCH_GEN_CHAR_IMG", "BATCH_GEN_PROP_IMG", "BATCH_GEN_SCENE_IMG");
+    private static final Set<String> ALL_MEDIA_JOB_TYPES = Set.of(
+            "BATCH_GEN_CHAR_IMG", "BATCH_GEN_PROP_IMG", "BATCH_GEN_SCENE_IMG",
+            "BATCH_GEN_SHOT_IMG", "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO"
+    );
+
+    private final java.util.concurrent.ConcurrentHashMap<String, String> uploadedUrlCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.Deque<Long>> applyRateBuckets = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final ProjectMapper projectMapper;
     private final ProjectCharacterMapper projectCharacterMapper;
@@ -156,6 +172,7 @@ public class GuidedBackupService {
 
     @Transactional(rollbackFor = Exception.class)
     public ApplyResultVO apply(Long userId, Long projectId, String rawScope, Long targetId) {
+        enforceApplyRateLimit(userId, projectId);
         Project project = loadOwnedProject(userId, projectId);
         if (!isGuided(project)) {
             throw new BusinessException(ResultCode.ACCESS_DENIED, "仅引导演示项目可使用本地备选方案");
@@ -174,6 +191,7 @@ public class GuidedBackupService {
         int appliedScenes = 0;
         int appliedShotImages = 0;
         int appliedShotVideos = 0;
+        String message = null;
 
         switch (scope) {
             case "ALL" -> {
@@ -182,33 +200,36 @@ public class GuidedBackupService {
                 appliedScenes = applyAllScenes(projectId, topicId, manifest, appliedUrls);
                 appliedShotImages = applyAllShotImages(userId, projectId, topicId, label, manifest, appliedUrls);
                 appliedShotVideos = applyAllShotVideos(userId, projectId, topicId, label, manifest, appliedUrls);
-                cancelActiveJobs(projectId, null, null);
+                cancelActiveJobs(projectId, ALL_MEDIA_JOB_TYPES, null, null);
             }
             case "ASSETS" -> {
                 appliedCharacters = applyAllCharacters(projectId, topicId, manifest, appliedUrls);
                 appliedProps = applyAllProps(projectId, topicId, manifest, appliedUrls);
                 appliedScenes = applyAllScenes(projectId, topicId, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("PCHAR", "PPROP", "PSCENE"), null);
+                cancelActiveJobs(projectId, ASSET_JOB_TYPES, Set.of("PCHAR", "PPROP", "PSCENE"), null);
             }
             case "CHARACTER" -> {
                 appliedCharacters = applySingleCharacter(projectId, targetId, topicId, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("PCHAR"), targetId);
+                cancelActiveJobs(projectId, CHAR_JOB_TYPES, Set.of("PCHAR"), targetId);
             }
             case "PROP" -> {
                 appliedProps = applySingleProp(projectId, targetId, topicId, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("PPROP"), targetId);
+                cancelActiveJobs(projectId, PROP_JOB_TYPES, Set.of("PPROP"), targetId);
             }
             case "SCENE" -> {
                 appliedScenes = applySingleScene(projectId, targetId, topicId, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("PSCENE"), targetId);
+                cancelActiveJobs(projectId, SCENE_JOB_TYPES, Set.of("PSCENE"), targetId);
             }
             case "SHOT_IMAGE" -> {
                 appliedShotImages = applySingleShotImage(userId, projectId, targetId, topicId, label, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("SHOT"), targetId);
+                cancelActiveJobs(projectId, SHOT_IMG_JOB_TYPES, Set.of("SHOT"), targetId);
             }
             case "SHOT_VIDEO" -> {
                 appliedShotVideos = applySingleShotVideo(userId, projectId, targetId, topicId, label, manifest, appliedUrls);
-                cancelActiveJobs(projectId, Set.of("SHOT"), targetId);
+                cancelActiveJobs(projectId, SHOT_VIDEO_JOB_TYPES, Set.of("SHOT"), targetId);
+                if (appliedShotVideos == 0) {
+                    message = "该分镜暂无预生成视频（仅第 1 镜包含备选视频，预览成片时其余镜头将自动展示分镜图）";
+                }
             }
             default -> throw new BusinessException(ResultCode.PARAM_INVALID, "不支持的备选套用范围: " + scope);
         }
@@ -225,7 +246,8 @@ public class GuidedBackupService {
                 appliedScenes,
                 appliedShotImages,
                 appliedShotVideos,
-                appliedUrls
+                appliedUrls,
+                message
         );
     }
 
@@ -445,13 +467,10 @@ public class GuidedBackupService {
         }
         StoryboardShot shot = shots.get(index);
         ManifestShot matched = matchShot(candidates, shot.getShotNo(), index);
+        // 与全部套用保持一致：仅当该镜头在清单中配置了专属预生成视频时才写入，不跨镜错配
         if (matched == null || matched.videoFile() == null || matched.videoFile().isBlank()) {
-            // 单镜点击视频兜底时，若该镜无专属预生成视频，则兜底复用备选包中第一条可用视频，避免演示中断
-            matched = candidates.stream()
-                    .filter(s -> s.videoFile() != null && !s.videoFile().isBlank())
-                    .findFirst().orElse(null);
+            return 0;
         }
-        if (matched == null) return 0;
         String url = storeBackupFile(topicId, matched.videoFile(), matched.videoContentType(), "video/mp4");
         persistShotAsset(userId, projectId, shot.getId(), "VIDEO", "SHOT_VIDEO_CURRENT",
                 url, topicId, label, matched.videoFile());
@@ -508,15 +527,21 @@ public class GuidedBackupService {
         }
     }
 
-    private void cancelActiveJobs(Long projectId, Set<String> targetTypes, Long targetId) {
-        List<Job> activeJobs = jobMapper.selectList(
-                new LambdaQueryWrapper<Job>()
-                        .eq(Job::getProjectId, projectId)
-                        .in(Job::getStatus, List.of("PENDING", "RUNNING"))
-        );
+    private void cancelActiveJobs(Long projectId, Set<String> allowedJobTypes, Set<String> targetTypes, Long targetId) {
+        LambdaQueryWrapper<Job> jobQuery = new LambdaQueryWrapper<Job>()
+                .eq(Job::getProjectId, projectId)
+                .in(Job::getStatus, List.of("PENDING", "RUNNING"));
+        if (allowedJobTypes != null && !allowedJobTypes.isEmpty()) {
+            jobQuery.in(Job::getJobType, allowedJobTypes);
+        }
+        List<Job> activeJobs = jobMapper.selectList(jobQuery);
         if (activeJobs.isEmpty()) return;
         LocalDateTime now = LocalDateTime.now();
         for (Job job : activeJobs) {
+            if (allowedJobTypes != null && !allowedJobTypes.isEmpty()
+                    && job.getJobType() != null && !allowedJobTypes.contains(job.getJobType())) {
+                continue;
+            }
             List<JobItem> items = jobItemMapper.selectList(
                     new LambdaQueryWrapper<JobItem>().eq(JobItem::getJobId, job.getId())
             );
@@ -548,7 +573,27 @@ public class GuidedBackupService {
         }
     }
 
+    private void enforceApplyRateLimit(Long userId, Long projectId) {
+        String key = (userId == null ? "anon" : userId) + ":" + projectId;
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> timestamps = applyRateBuckets.computeIfAbsent(key, k -> new java.util.ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && now - timestamps.peekFirst() > RATE_WINDOW_MS) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= APPLY_RATE_LIMIT_PER_MINUTE) {
+                throw new BusinessException(ResultCode.PARAM_INVALID, "套用本地备选方案过于频繁，请稍后再试");
+            }
+            timestamps.addLast(now);
+        }
+    }
+
     private String storeBackupFile(String topicId, String fileName, String contentType, String fallbackContentType) {
+        String cacheKey = topicId + ":" + fileName;
+        String cachedUrl = uploadedUrlCache.get(cacheKey);
+        if (cachedUrl != null && !cachedUrl.isBlank()) {
+            return cachedUrl;
+        }
         byte[] bytes = readBackupBytes(topicId, fileName);
         String normalizedContentType = (contentType == null || contentType.isBlank()) ? fallbackContentType : contentType;
         String cleanName = fileName.endsWith(".b64")
@@ -556,7 +601,9 @@ public class GuidedBackupService {
                 : fileName;
         String uploadFileName = BACKUP_FILENAME_PREFIX + topicId + "_" + cleanName;
         try (InputStream is = new ByteArrayInputStream(bytes)) {
-            return storageService.uploadAsset(is, uploadFileName, normalizedContentType);
+            String url = storageService.uploadAsset(is, uploadFileName, normalizedContentType);
+            uploadedUrlCache.put(cacheKey, url);
+            return url;
         } catch (IOException e) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "写入本地备选素材失败: " + e.getMessage());
         }
@@ -793,6 +840,7 @@ public class GuidedBackupService {
             int appliedScenes,
             int appliedShotImages,
             int appliedShotVideos,
-            Map<String, String> appliedUrls
+            Map<String, String> appliedUrls,
+            String message
     ) {}
 }

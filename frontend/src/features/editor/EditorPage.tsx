@@ -71,13 +71,19 @@ export function EditorPage() {
   const [exportOpen, setExportOpen] = useState(false)
   const [exportJobId, setExportJobId] = useState<number | null>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [backupDismissedSignature, setBackupDismissedSignature] = useState<string | null>(null)
   const exportMenuRef = useRef<HTMLDivElement>(null)
   const backup = useGuidedBackup(projectId)
   const hasImageGenerating = shots.some((shot) => shot.shotImage.status === 'GENERATING')
   const hasVideoGenerating = shots.some((shot) => shot.video.status === 'GENERATING')
-  const hasMediaFailed = shots.some(
-    (shot) => shot.shotImage.status === 'FAILED' || shot.video.status === 'FAILED',
-  )
+  const failedSignature = shots
+    .flatMap((shot) => [
+      shot.shotImage.status === 'FAILED' ? `img:${shot.id}:${shot.shotImage.errorMessage || ''}` : '',
+      shot.video.status === 'FAILED' ? `vid:${shot.id}:${shot.video.errorMessage || ''}` : '',
+    ])
+    .filter(Boolean)
+    .join('|')
+  const hasMediaFailed = failedSignature.length > 0 && failedSignature !== backupDismissedSignature
   const imageTimedOut = usePendingTimeout(hasImageGenerating, GUIDED_IMAGE_TIMEOUT_MS)
   const videoTimedOut = usePendingTimeout(hasVideoGenerating, GUIDED_VIDEO_TIMEOUT_MS)
   const showBoardBackupAlert =
@@ -322,7 +328,13 @@ export function EditorPage() {
                 loading={backup.applying}
                 size="small"
                 type="primary"
-                onClick={() => void backup.applyBackup('ALL')}
+                onClick={() => {
+                  void backup.applyBackup('ALL').then((res) => {
+                    if (res) {
+                      setBackupDismissedSignature(failedSignature || '__applied__')
+                    }
+                  })
+                }}
               >
                 使用本地备选方案
               </Button>

@@ -83,6 +83,7 @@ public class MQConsumer {
     private final MQProducer mqProducer;
     private final AiTextService aiTextService;
     private final JobMapper jobMapper;
+    private final com.ym.ai_story_studio_server.mapper.JobItemMapper jobItemMapper;
     private final AssetMapper assetMapper;
     private final StoryboardShotMapper storyboardShotMapper;
     private final ProjectCharacterMapper projectCharacterMapper;
@@ -886,11 +887,10 @@ public class MQConsumer {
                         throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.AI_SERVICE_ERROR, "无法获取有效的图片数据");
                     }
 
-                    // 8. 使用第一张图片更新缩略图URL（若已套用本地备选方案，则不覆盖）
+                    // 8. 使用第一张图片更新缩略图URL（仅跳过套用备选前已被取消的迟到任务）
                     String primaryOssUrl = ossUrls.get(0);
-                    ProjectCharacter latestChar = projectCharacterMapper.selectById(projectCharacterId);
-                    if (latestChar != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestChar.getThumbnailUrl())) {
-                        log.info("项目角色已套用本地备选素材，跳过迟到的实时覆盖 - projectCharacterId: {}", projectCharacterId);
+                    if (isJobOrItemCanceled(jobId, "PCHAR", projectCharacterId)) {
+                        log.info("项目角色生成任务已取消（如已套用本地备选方案），跳过迟到的实时覆盖 - jobId: {}, projectCharacterId: {}", jobId, projectCharacterId);
                     } else {
                         projectCharacter.setThumbnailUrl(primaryOssUrl);
                         projectCharacterMapper.updateById(projectCharacter);
@@ -1043,10 +1043,9 @@ public class MQConsumer {
                     // 8. 上传到OSS
                     String ossUrl = processImageAndUploadToOss(imageData, jobId, i);
 
-                    // 9. 保存缩略图URL（若已套用本地备选方案，则不覆盖）
-                    ProjectScene latestScene = projectSceneMapper.selectById(projectSceneId);
-                    if (latestScene != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestScene.getThumbnailUrl())) {
-                        log.info("项目场景已套用本地备选素材，跳过迟到的实时覆盖 - projectSceneId: {}", projectSceneId);
+                    // 9. 保存缩略图URL（仅跳过套用备选前已被取消的迟到任务）
+                    if (isJobOrItemCanceled(jobId, "PSCENE", projectSceneId)) {
+                        log.info("项目场景生成任务已取消（如已套用本地备选方案），跳过迟到的实时覆盖 - jobId: {}, projectSceneId: {}", jobId, projectSceneId);
                     } else {
                         projectScene.setThumbnailUrl(ossUrl);
                         if (projectScene.getDisplayName() != null && projectScene.getDisplayName().contains("预生成/历史结果")) {
@@ -1213,11 +1212,10 @@ public class MQConsumer {
                         throw new BusinessException(com.ym.ai_story_studio_server.common.ResultCode.AI_SERVICE_ERROR, "无法获取有效的图片数据");
                     }
 
-                    // 8. 项目道具始终保存主图（若已套用本地备选方案，则不覆盖）
+                    // 8. 项目道具始终保存主图（仅跳过套用备选前已被取消的迟到任务）
                     String primaryOssUrl = ossUrls.get(0);
-                    ProjectProp latestProp = projectPropMapper.selectById(projectPropId);
-                    if (latestProp != null && com.ym.ai_story_studio_server.conversation.GuidedBackupService.isBackupUrl(latestProp.getThumbnailUrl())) {
-                        log.info("项目道具已套用本地备选素材，跳过迟到的实时覆盖 - projectPropId: {}", projectPropId);
+                    if (isJobOrItemCanceled(jobId, "PPROP", projectPropId)) {
+                        log.info("项目道具生成任务已取消（如已套用本地备选方案），跳过迟到的实时覆盖 - jobId: {}, projectPropId: {}", jobId, projectPropId);
                     } else {
                         projectProp.setThumbnailUrl(primaryOssUrl);
                         projectPropMapper.updateById(projectProp);
@@ -1617,6 +1615,29 @@ public class MQConsumer {
             case "image/gif" -> ".gif";
             default -> ".jpg";
         };
+    }
+
+    private boolean isJobOrItemCanceled(Long jobId, String targetType, Long targetId) {
+        if (jobId == null) {
+            return false;
+        }
+        Job latestJob = jobMapper.selectById(jobId);
+        if (latestJob != null && "CANCELED".equals(latestJob.getStatus())) {
+            return true;
+        }
+        if (targetType != null && targetId != null) {
+            com.ym.ai_story_studio_server.entity.JobItem latestItem = jobItemMapper.selectOne(
+                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.ym.ai_story_studio_server.entity.JobItem>()
+                            .eq(com.ym.ai_story_studio_server.entity.JobItem::getJobId, jobId)
+                            .eq(com.ym.ai_story_studio_server.entity.JobItem::getTargetType, targetType)
+                            .eq(com.ym.ai_story_studio_server.entity.JobItem::getTargetId, targetId)
+                            .last("LIMIT 1")
+            );
+            if (latestItem != null && "CANCELED".equals(latestItem.getStatus())) {
+                return true;
+            }
+        }
+        return false;
     }
 
 }
