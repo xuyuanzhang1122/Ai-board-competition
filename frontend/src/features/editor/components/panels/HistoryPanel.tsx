@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { JobVO } from '@/shared/types/api'
 
 import { jobApi } from '../../api'
+import { GUIDED_BACKUP_LABEL, isGuidedBackupUrl } from '../../guided-backup'
 import { useEditorStore } from '../../store'
 import {
   classifyGenerationJob,
@@ -143,10 +144,12 @@ export function HistoryPanel({ onClose }: HistoryPanelProps) {
             {visibleJobs.map((job) => {
               const type = classifyGenerationJob(job.jobType)
               const url = getGenerationJobPreviewUrl(job)
+              const isBackupResult =
+                isGuidedBackupUrl(url) || Boolean(job.errorMessage?.includes('本地备选方案'))
               return (
                 <article className="overflow-hidden rounded-xl border border-slate-200" key={job.id}>
                   <button
-                    className="flex aspect-video w-full items-center justify-center bg-slate-50"
+                    className="relative flex aspect-video w-full items-center justify-center bg-slate-50"
                     disabled={!url}
                     type="button"
                     onClick={() => setPreviewJob(job)}
@@ -161,12 +164,18 @@ export function HistoryPanel({ onClose }: HistoryPanelProps) {
                     ) : (
                       <ImageIcon className="size-10 text-slate-300" />
                     )}
+                    {isBackupResult ? (
+                      <span className="absolute bottom-1 left-1 rounded bg-amber-900/85 px-1.5 py-0.5 text-[10px] font-medium text-amber-50">
+                        {GUIDED_BACKUP_LABEL}
+                      </span>
+                    ) : null}
                   </button>
                   <div className="space-y-2 p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Tag>{type === 'video' ? '视频' : '分镜图'}</Tag>
                         <Tag color={statusColor(job.status)}>{statusLabel(job.status)}</Tag>
+                        {isBackupResult ? <Tag color="warning">{GUIDED_BACKUP_LABEL}</Tag> : null}
                       </div>
                       <span className="text-xs text-slate-400">#{job.id}</span>
                     </div>

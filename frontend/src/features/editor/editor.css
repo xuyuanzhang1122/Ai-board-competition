@@ -443,6 +443,56 @@ body:has(.editor-workspace) .ant-modal .ant-tag {
   color: #e6ebf2;
 }
 
+.editor-workspace .guided-banner {
+  border-bottom: 1px solid #354150;
+  background: #232831;
+  color: #e6ebf2;
+}
+
+.editor-workspace .guided-banner-text {
+  color: #dbe4ef;
+}
+
+.editor-workspace .guided-backup-alert {
+  border: 1px solid #6b5325;
+  border-radius: 8px;
+  background: #2e2618;
+  color: #f6e2b3;
+}
+
+.editor-workspace .guided-backup-link {
+  color: #7cd8cf;
+}
+
+.editor-workspace .guided-backup-link:hover {
+  color: #a6ebe4;
+}
+
+.editor-workspace .guided-asset-card {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid #333a44;
+  border-radius: 10px;
+  background: #23272e;
+}
+
+.editor-workspace .guided-asset-card:hover {
+  border-color: #4a5564;
+}
+
+.editor-workspace .guided-asset-generate-btn {
+  border: 1px solid #3c5b5e;
+  background: #26373d;
+  color: #b6e3dd;
+}
+
+.editor-workspace .guided-asset-generate-btn:hover:not(:disabled) {
+  border-color: #538085;
+  background: #2f464d;
+  color: #e4f7f5;
+}
+
 .editor-workspace .ant-empty-description {
   color: var(--editor-muted);
 }

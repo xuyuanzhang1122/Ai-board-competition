@@ -5,10 +5,15 @@ import { useMemo, useState } from 'react'
 
 import { notify } from '@/shared/feedback/feedback'
 
+import {
+  GUIDED_BACKUP_FALLBACK_NOTICE,
+  GUIDED_IMAGE_TIMEOUT_MS,
+} from '../../guided-backup'
 import { useModelConfigStore } from '../../model-config-store'
 import { usePanelManagerStore } from '../../panel-manager-store'
 import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
+import { useGuidedBackup, usePendingTimeout } from '../../useGuidedBackup'
 import {
   CharacterLibraryModal,
   PropLibraryModal,
@@ -109,6 +114,8 @@ export function DefaultPanel({
   const [activeTab, setActiveTab] = useState<DefaultPanelTab>(initialActiveTab)
   const [openLibrary, setOpenLibrary] = useState<DefaultPanelAssetType | null>(null)
   const [submittingBatch, setSubmittingBatch] = useState(false)
+  const [hadAssetFailure, setHadAssetFailure] = useState(false)
+  const backup = useGuidedBackup(projectId)
   const generatingAssetIds = useMemo(() => {
     const generating = {
       characters: new Set<number>(),
@@ -215,14 +222,19 @@ export function DefaultPanel({
         submitted += missingSceneIds.length
       }
       if (submitted > 0) {
+        setHadAssetFailure(false)
         notify.success(`已提交 ${submitted} 项形象与背景生成任务`)
       }
     } catch {
+      setHadAssetFailure(true)
       // Store already displays the real error reason.
     } finally {
       setSubmittingBatch(false)
     }
   }
+
+  const assetPendingTimedOut = usePendingTimeout(anyAssetGenerating, GUIDED_IMAGE_TIMEOUT_MS)
+  const showBackupFallbackPrompt = backup.available && (assetPendingTimedOut || hadAssetFailure)
 
   const closeLibrary = () => setOpenLibrary(null)
   const openAssetEditor = (assetType: DefaultPanelAssetType) =>
@@ -247,8 +259,8 @@ export function DefaultPanel({
   return (
     <div className="min-w-0 bg-white">
       {isGuided ? (
-        <div className="border-b border-sky-200 bg-sky-50/70 p-3">
-          <p className="mb-2 text-xs text-sky-800">
+        <div className="guided-banner p-3" data-testid="guided-editor-banner">
+          <p className="guided-banner-text mb-2 text-xs leading-5">
             {totalMissingAssets > 0
               ? `引导演示：待按介绍生成 角色 ${missingCharacterIds.length} · 道具 ${missingPropIds.length} · 场景 ${missingSceneIds.length}`
               : '引导演示：角色、道具与场景形象已全部就绪，可直接生成分镜图与视频。'}
@@ -264,6 +276,45 @@ export function DefaultPanel({
           >
             一键生成角色、道具与场景形象
           </Button>
+          {showBackupFallbackPrompt ? (
+            <div
+              className="guided-backup-alert mt-2.5 p-2.5 text-xs leading-5"
+              data-testid="guided-backup-fallback-banner"
+              role="alert"
+            >
+              <p className="mb-2">{GUIDED_BACKUP_FALLBACK_NOTICE}</p>
+              <Button
+                block
+                disabled={backup.applying}
+                loading={backup.applying}
+                size="small"
+                type="primary"
+                onClick={() => {
+                  setHadAssetFailure(false)
+                  void backup.applyBackup('ALL')
+                }}
+              >
+                使用本地备选方案
+              </Button>
+            </div>
+          ) : null}
+          {backup.available ? (
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400">不想等待在线生成？</span>
+              <button
+                className="guided-backup-link cursor-pointer underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="guided-backup-manual-link"
+                disabled={backup.applying}
+                type="button"
+                onClick={() => {
+                  setHadAssetFailure(false)
+                  void backup.applyBackup('ALL')
+                }}
+              >
+                {backup.applying ? '正在套用备选素材…' : '使用本地备选方案'}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="border-b border-slate-200 p-3">

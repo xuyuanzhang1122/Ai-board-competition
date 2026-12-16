@@ -12,6 +12,12 @@ import type { ShotGenerationPanelData } from '../../panel-manager-store'
 import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
 import { useAvailableModels } from '../../useAvailableModels'
+import {
+  getGuidedBackupLabel,
+  GUIDED_BACKUP_FALLBACK_NOTICE,
+  GUIDED_VIDEO_TIMEOUT_MS,
+} from '../../guided-backup'
+import { useGuidedBackup, usePendingTimeout } from '../../useGuidedBackup'
 import { defaultNotifier } from './asset-edit/notifier'
 import {
   hydrateMissingJobUrls,
@@ -65,6 +71,9 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
   const [history, setHistory] = useState<VideoHistoryItem[]>([])
   const [isGenerating, setIsGenerating] = useState(false)
   const [lastError, setLastError] = useState<string | null>(null)
+  const backup = useGuidedBackup(projectId)
+  const videoPending = isGenerating || shot?.video.status === 'GENERATING'
+  const videoTimedOut = usePendingTimeout(videoPending, GUIDED_VIDEO_TIMEOUT_MS)
   const [previewItem, setPreviewItem] = useState<VideoHistoryItem | null>(null)
   const [progress, setProgress] = useState(0)
   const [size, setSize] = usePanelDraft<VideoSize>(target.key, 'size', () => getVideoResolutions(configuredModel)[0] || '854x480')
@@ -231,6 +240,13 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
     lastError ||
     (previewItem?.status === 'FAILED' ? previewItem.errorMessage || '视频生成失败' : null) ||
     (shot?.video.status === 'FAILED' ? shot.video.errorMessage || null : null)
+  const activeVideoUrl = previewItem?.resultUrl || shot?.video.currentUrl || null
+  const showBackupAlert =
+    backup.available && (videoTimedOut || Boolean(displayError) || shot?.video.status === 'FAILED')
+  const previewBackupLabel = getGuidedBackupLabel({
+    sourceLabel: shot?.video.sourceLabel,
+    url: activeVideoUrl,
+  })
 
   return (
     <section className="media-panel bg-white">
@@ -254,12 +270,55 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
             <p className="guided-prompt-body">
               {shot?.scriptText || '暂无分镜描述'}
             </p>
+            {backup.available ? (
+              <div className="mt-2 flex items-center justify-between border-t border-slate-700/60 pt-2 text-[11px]">
+                <span className="text-slate-400">不想等待在线生成？</span>
+                <button
+                  className="guided-backup-link cursor-pointer underline underline-offset-2 disabled:opacity-50"
+                  data-testid="guided-shot-video-backup-link"
+                  disabled={backup.applying}
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort()
+                    setIsGenerating(false)
+                    setLastError(null)
+                    void backup.applyBackup('SHOT_VIDEO', shotId)
+                  }}
+                >
+                  {backup.applying ? '正在套用…' : '使用本地备选方案'}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {showBackupAlert ? (
+          <div
+            className="guided-backup-alert p-3 text-xs leading-5"
+            data-testid="guided-shot-video-backup-alert"
+            role="alert"
+          >
+            <p className="mb-2">{GUIDED_BACKUP_FALLBACK_NOTICE}</p>
+            <Button
+              block
+              disabled={backup.applying}
+              loading={backup.applying}
+              size="small"
+              type="primary"
+              onClick={() => {
+                abortRef.current?.abort()
+                setIsGenerating(false)
+                setLastError(null)
+                void backup.applyBackup('SHOT_VIDEO', shotId)
+              }}
+            >
+              使用本地备选方案
+            </Button>
           </div>
         ) : null}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-          <div className="flex aspect-video items-center justify-center">
-            {previewItem?.resultUrl ? (
-              <video controls className="size-full bg-black object-contain" src={previewItem.resultUrl} />
+          <div className="relative flex aspect-video items-center justify-center">
+            {activeVideoUrl ? (
+              <video controls className="size-full bg-black object-contain" src={activeVideoUrl} />
             ) : previewThumbnail ? (
               <div className="relative size-full">
                 <img alt="视频首帧预览" className="size-full object-cover" src={previewThumbnail} />
@@ -275,6 +334,11 @@ export function VideoGeneratePanel({ onClose, shotId, shotNo }: VideoGeneratePan
                 <p className="text-sm">生成分镜图或绑定场景资产后可预览参考画面</p>
               </div>
             )}
+            {activeVideoUrl && previewBackupLabel ? (
+              <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-amber-900/85 px-2 py-0.5 text-[11px] font-medium text-amber-50">
+                {previewBackupLabel}
+              </span>
+            ) : null}
           </div>
           {previewItem ? (
             <div className="flex items-center justify-between border-t border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">

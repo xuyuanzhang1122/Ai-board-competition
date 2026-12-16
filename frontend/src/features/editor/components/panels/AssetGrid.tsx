@@ -2,6 +2,7 @@ import { Empty } from '@lobehub/ui'
 import { LoaderCircle, type LucideIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 
+import { GUIDED_BACKUP_LABEL, isGuidedBackupUrl } from '../../guided-backup'
 import { AssetHoverPreview } from '../storyboard/AssetHoverPreview'
 import { useHoverPreview } from '../storyboard/useHoverPreview'
 import { type DefaultPanelAsset, isPresetReferenceAsset } from './default-panel-data'
@@ -50,11 +51,16 @@ export function AssetGrid<T extends DefaultPanelAsset>({
         {assets.map((asset) => {
           const hoverKey = `${asset.assetType}-${asset.id}`
           const pending = hover.preview.key === hoverKey && !hover.preview.visible
-          const isPreset = asset.assetType === 'scene' && isPresetReferenceAsset(asset)
+          const isPreset =
+            (asset.assetType === 'scene' && isPresetReferenceAsset(asset)) ||
+            isGuidedBackupUrl(asset.imageUrl)
           const generateLabel = asset.assetType === 'scene' ? '按介绍生成背景' : '按介绍生成形象'
 
           return (
-            <div className="min-w-0" key={hoverKey}>
+            <div
+              className={isGuided && onGenerateAsset ? 'guided-asset-card min-w-0' : 'min-w-0'}
+              key={hoverKey}
+            >
               <button
                 className="group w-full min-w-0 cursor-pointer text-left"
                 title={asset.name}
@@ -93,8 +99,8 @@ export function AssetGrid<T extends DefaultPanelAsset>({
                     <FallbackIcon aria-hidden className="size-7 text-slate-300" />
                   )}
                   {isPreset ? (
-                    <span className="absolute bottom-1 left-1 rounded bg-amber-900/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-50">
-                      预生成/历史结果
+                    <span className="absolute bottom-1 left-1 rounded bg-amber-900/85 px-1.5 py-0.5 text-[10px] font-medium text-amber-50">
+                      {GUIDED_BACKUP_LABEL}
                     </span>
                   ) : null}
                   {pending ? (
@@ -119,8 +125,9 @@ export function AssetGrid<T extends DefaultPanelAsset>({
               </button>
               {isGuided && onGenerateAsset ? (
                 <button
-                  className="mt-1 w-full rounded border border-sky-200 bg-sky-50 px-1.5 py-1 text-[11px] font-medium text-sky-700 transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="guided-asset-generate-btn mt-1.5 w-full rounded px-1.5 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={asset.isGenerating}
+                  title={`为「${asset.name}」${generateLabel}`}
                   type="button"
                   onClick={() => onGenerateAsset(asset)}
                 >

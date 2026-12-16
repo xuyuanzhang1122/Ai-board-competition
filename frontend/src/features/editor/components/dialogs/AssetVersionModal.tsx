@@ -3,6 +3,7 @@ import { Download, History, Loader2 } from 'lucide-react'
 import { useEffect, useReducer } from 'react'
 
 import { assetApi } from '../../api'
+import { getGuidedBackupLabel } from '../../guided-backup'
 import { useEditorStore } from '../../store'
 import type { AssetVersionDialogRequest } from '../storyboard/StoryboardRow'
 import {
@@ -124,6 +125,10 @@ export function AssetVersionModal({ onClose, request }: AssetVersionModalProps) 
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
             {state.versions.map((version) => {
               const isSelected = state.selectedVersionId === version.id
+              const backupLabel = getGuidedBackupLabel({
+                paramsJson: version.paramsJson,
+                url: version.url,
+              })
               return (
                 <article
                   key={version.id}
@@ -142,7 +147,7 @@ export function AssetVersionModal({ onClose, request }: AssetVersionModalProps) 
                     }
                   }}
                 >
-                  <div className="aspect-video overflow-hidden bg-slate-100">
+                  <div className="relative aspect-video overflow-hidden bg-slate-100">
                     {request.assetType === 'video' ? (
                       <video className="size-full object-cover" preload="metadata" src={version.url} />
                     ) : (
@@ -153,11 +158,18 @@ export function AssetVersionModal({ onClose, request }: AssetVersionModalProps) 
                         src={version.url}
                       />
                     )}
+                    {backupLabel ? (
+                      <span className="absolute bottom-1 left-1 rounded bg-amber-900/85 px-1.5 py-0.5 text-[10px] font-medium text-amber-50">
+                        {backupLabel}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="space-y-1.5 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <strong className="text-sm text-slate-900">版本 {version.versionNo}</strong>
-                      <Tag>{version.source}</Tag>
+                      <Tag color={backupLabel ? 'warning' : undefined}>
+                        {backupLabel ?? version.source}
+                      </Tag>
                     </div>
                     <p className="text-xs text-slate-400">{formatDate(version.createdAt)}</p>
                   </div>

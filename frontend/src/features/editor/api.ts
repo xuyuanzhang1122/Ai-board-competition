@@ -541,3 +541,17 @@ export const exportApi = {
     return api.post(`/projects/${projectId}/export`, request)
   },
 }
+
+export const guidedBackupApi = {
+  apply(
+    projectId: number,
+    request: import('@/shared/types/api').GuidedBackupApplyRequest = { scope: 'ALL' },
+  ): Promise<import('@/shared/types/api').GuidedBackupApplyResultVO> {
+    return api.post(`/projects/${projectId}/guided-backup/apply`, request)
+  },
+  getAvailability(
+    projectId: number,
+  ): Promise<import('@/shared/types/api').GuidedBackupAvailabilityVO> {
+    return api.get(`/projects/${projectId}/guided-backup/availability`)
+  },
+}

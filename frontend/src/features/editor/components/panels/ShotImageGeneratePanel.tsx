@@ -23,6 +23,12 @@ import type { ShotGenerationPanelData } from '../../panel-manager-store'
 import { useProjectStore } from '../../project-store'
 import { useEditorStore } from '../../store'
 import { useAvailableModels } from '../../useAvailableModels'
+import {
+  getGuidedBackupLabel,
+  GUIDED_BACKUP_FALLBACK_NOTICE,
+  GUIDED_IMAGE_TIMEOUT_MS,
+} from '../../guided-backup'
+import { useGuidedBackup, usePendingTimeout } from '../../useGuidedBackup'
 import { defaultNotifier } from './asset-edit/notifier'
 import {
   loadExpiringHistory,
@@ -68,8 +74,19 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
   )
   const [history, setHistory] = useState<ShotImageHistoryItem[]>([])
   const [isGenerating, setIsGenerating] = useState(false)
+  const [hadFailure, setHadFailure] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const backup = useGuidedBackup(projectId)
+  const imagePending = isGenerating || shot?.shotImage.status === 'GENERATING'
+  const imageTimedOut = usePendingTimeout(imagePending, GUIDED_IMAGE_TIMEOUT_MS)
+  const showBackupAlert =
+    backup.available &&
+    (imageTimedOut || hadFailure || shot?.shotImage.status === 'FAILED')
+  const previewBackupLabel = getGuidedBackupLabel({
+    sourceLabel: shot?.shotImage.sourceLabel,
+    url: previewUrl,
+  })
   const [progress, setProgress] = useState(0)
   const [quantity, setQuantity] = usePanelDraft(target.key, 'quantity', 1)
   const [referenceImageUrl, setReferenceImageUrl] = usePanelDraft<string | null>(target.key, 'reference', null)
@@ -123,6 +140,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
     abortRef.current?.abort()
     abortRef.current = new AbortController()
     setIsGenerating(true)
+    setHadFailure(false)
     setProgress(0)
 
     try {
@@ -169,6 +187,7 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
       defaultNotifier.success(`已生成 ${newRecords.length} 张分镜图并自动应用`)
     } catch (error) {
       if (!target.current()) return
+      setHadFailure(true)
       defaultNotifier.error(error instanceof Error ? error.message : '分镜图生成失败')
     } finally {
       if (target.current()) setIsGenerating(false)
@@ -286,6 +305,49 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
             <p className="guided-prompt-body">
               {shot?.scriptText || '暂无分镜描述'}
             </p>
+            {backup.available ? (
+              <div className="mt-2 flex items-center justify-between border-t border-slate-700/60 pt-2 text-[11px]">
+                <span className="text-slate-400">不想等待在线生成？</span>
+                <button
+                  className="guided-backup-link cursor-pointer underline underline-offset-2 disabled:opacity-50"
+                  data-testid="guided-shot-image-backup-link"
+                  disabled={backup.applying}
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort()
+                    setIsGenerating(false)
+                    setHadFailure(false)
+                    void backup.applyBackup('SHOT_IMAGE', shotId)
+                  }}
+                >
+                  {backup.applying ? '正在套用…' : '使用本地备选方案'}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {showBackupAlert ? (
+          <div
+            className="guided-backup-alert p-3 text-xs leading-5"
+            data-testid="guided-shot-image-backup-alert"
+            role="alert"
+          >
+            <p className="mb-2">{GUIDED_BACKUP_FALLBACK_NOTICE}</p>
+            <Button
+              block
+              disabled={backup.applying}
+              loading={backup.applying}
+              size="small"
+              type="primary"
+              onClick={() => {
+                abortRef.current?.abort()
+                setIsGenerating(false)
+                setHadFailure(false)
+                void backup.applyBackup('SHOT_IMAGE', shotId)
+              }}
+            >
+              使用本地备选方案
+            </Button>
           </div>
         ) : null}
         <div className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
@@ -297,6 +359,11 @@ export function ShotImageGeneratePanel({ onClose, shotId, shotNo }: ShotImageGen
               <p className="text-sm">暂无分镜图</p>
             </div>
           )}
+          {previewUrl && previewBackupLabel ? (
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-amber-900/85 px-2 py-0.5 text-[11px] font-medium text-amber-50">
+              {previewBackupLabel}
+            </span>
+          ) : null}
           {previewUrl ? (
             <div className="absolute right-3 top-3 flex gap-2 opacity-0 transition-opacity group-hover:opacity-100">
               <Button icon={Download} size="small" title="下载" onClick={downloadPreview} />

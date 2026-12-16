@@ -65,6 +65,28 @@ vi.mock('../../api', () => ({
     getLibraryCharacters: vi.fn().mockResolvedValue([]),
   },
   generationApi: {},
+  guidedBackupApi: {
+    apply: vi.fn().mockResolvedValue({
+      appliedCharacters: 1,
+      appliedProps: 1,
+      appliedScenes: 1,
+      appliedShotImages: 1,
+      appliedShotVideos: 1,
+      appliedUrls: {},
+      label: '预生成/历史结果',
+      scope: 'ALL',
+      topicId: 'eight-immortals',
+    }),
+    getAvailability: vi.fn().mockResolvedValue({
+      assetCount: 19,
+      available: true,
+      label: '预生成/历史结果',
+      shotImageCount: 4,
+      shotVideoCount: 1,
+      title: '八仙过海',
+      topicId: 'eight-immortals',
+    }),
+  },
   jobApi: {},
   propApi: {
     getLibraryProps: vi.fn().mockResolvedValue([]),

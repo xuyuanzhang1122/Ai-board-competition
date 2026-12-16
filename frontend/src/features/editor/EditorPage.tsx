@@ -29,9 +29,15 @@ import type {
 import { StoryboardTable } from './components/storyboard/StoryboardTable'
 import { useEditorKeyboardShortcuts } from './editor-page-keyboard'
 import { initializeEditorPage } from './editor-page-logic'
+import {
+  GUIDED_BACKUP_FALLBACK_NOTICE,
+  GUIDED_IMAGE_TIMEOUT_MS,
+  GUIDED_VIDEO_TIMEOUT_MS,
+} from './guided-backup'
 import { usePanelManagerStore } from './panel-manager-store'
 import { useProjectStore } from './project-store'
 import { useEditorStore } from './store'
+import { useGuidedBackup, usePendingTimeout } from './useGuidedBackup'
 
 export function EditorPage() {
   const { id } = useParams<{ id: string }>()
@@ -66,6 +72,16 @@ export function EditorPage() {
   const [exportJobId, setExportJobId] = useState<number | null>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
+  const backup = useGuidedBackup(projectId)
+  const hasImageGenerating = shots.some((shot) => shot.shotImage.status === 'GENERATING')
+  const hasVideoGenerating = shots.some((shot) => shot.video.status === 'GENERATING')
+  const hasMediaFailed = shots.some(
+    (shot) => shot.shotImage.status === 'FAILED' || shot.video.status === 'FAILED',
+  )
+  const imageTimedOut = usePendingTimeout(hasImageGenerating, GUIDED_IMAGE_TIMEOUT_MS)
+  const videoTimedOut = usePendingTimeout(hasVideoGenerating, GUIDED_VIDEO_TIMEOUT_MS)
+  const showBoardBackupAlert =
+    backup.available && (imageTimedOut || videoTimedOut || hasMediaFailed)
 
   const assetDialogs = useMemo(
     () => ({
@@ -293,8 +309,28 @@ export function EditorPage() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <main className="editor-board min-w-0 flex-1">
-          <StoryboardTable assetDialogs={assetDialogs} />
+        <main className="editor-board flex min-w-0 flex-1 flex-col">
+          {showBoardBackupAlert ? (
+            <div
+              className="guided-backup-alert mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+              data-testid="editor-board-backup-alert"
+              role="alert"
+            >
+              <span>{GUIDED_BACKUP_FALLBACK_NOTICE}</span>
+              <Button
+                disabled={backup.applying}
+                loading={backup.applying}
+                size="small"
+                type="primary"
+                onClick={() => void backup.applyBackup('ALL')}
+              >
+                使用本地备选方案
+              </Button>
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <StoryboardTable assetDialogs={assetDialogs} />
+          </div>
         </main>
         <aside aria-label="右侧创作面板" className="editor-side-panel min-w-0 overflow-auto border-l">
           <RightPanelManager />

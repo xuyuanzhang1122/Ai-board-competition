@@ -145,8 +145,45 @@ export interface AssetStatusVO {
   currentVersionId: number | null
   currentUrl: string | null
   errorMessage?: string | null
+  sourceLabel?: string | null
   status: 'NONE' | 'GENERATING' | 'READY' | 'FAILED'
   totalVersions: number
+}
+
+export type GuidedBackupScope =
+  | 'ALL'
+  | 'ASSETS'
+  | 'CHARACTER'
+  | 'PROP'
+  | 'SCENE'
+  | 'SHOT_IMAGE'
+  | 'SHOT_VIDEO'
+
+export interface GuidedBackupAvailabilityVO {
+  assetCount: number
+  available: boolean
+  label: string
+  shotImageCount: number
+  shotVideoCount: number
+  title: string
+  topicId: string | null
+}
+
+export interface GuidedBackupApplyRequest {
+  scope?: GuidedBackupScope
+  targetId?: number | null
+}
+
+export interface GuidedBackupApplyResultVO {
+  appliedCharacters: number
+  appliedProps: number
+  appliedScenes: number
+  appliedShotImages: number
+  appliedShotVideos: number
+  appliedUrls: Record<string, string>
+  label: string
+  scope: string
+  topicId: string
 }
 
 // ============== Character ==============
