@@ -47,7 +47,7 @@ public class AiProperties {
         /**
          * 默认模型
          */
-        private String defaultModel; // No unverified media default.
+        private String defaultModel = "agnes-image-2.5-flash";
 
         /**
          * 默认画幅比例
@@ -79,7 +79,7 @@ public class AiProperties {
         /**
          * 默认模型
          */
-        private String model; // No unverified media default.
+        private String model = "agnes-video-2.5-flash";
 
         /**
          * 默认画幅比例

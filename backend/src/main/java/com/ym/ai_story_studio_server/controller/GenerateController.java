@@ -1,6 +1,7 @@
 package com.ym.ai_story_studio_server.controller;
 
 import com.ym.ai_story_studio_server.common.Result;
+import com.ym.ai_story_studio_server.conversation.GuideRateLimiter;
 import com.ym.ai_story_studio_server.dto.ai.BatchGenerateRequest;
 import com.ym.ai_story_studio_server.dto.ai.BatchGenerateResponse;
 import com.ym.ai_story_studio_server.dto.ai.ImageGenerateRequest;
@@ -66,6 +67,7 @@ public class GenerateController {
     private final AiImageService aiImageService;
     private final AiVideoService aiVideoService;
     private final BatchGenerationService batchGenerationService;
+    private final GuideRateLimiter guideRateLimiter;
 
     // ==================== 单个生成接口 ====================
 
@@ -191,6 +193,8 @@ public class GenerateController {
     public Result<ImageGenerateResponse> generateImage(@Valid @RequestBody ImageGenerateRequest request) {
         log.info("Received image generation request - promptLength: {}, model: {}",
                 request.prompt().length(), request.model());
+        int units = request.count() == null ? 1 : Math.max(1, request.count());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, units);
 
         ImageGenerateResponse response = aiImageService.generateImage(request);
 
@@ -278,6 +282,7 @@ public class GenerateController {
     public Result<VideoGenerateResponse> generateVideo(@Valid @RequestBody VideoGenerateRequest request) {
         log.info("Received video generation request - promptLength: {}, duration: {}s",
                 request.prompt().length(), request.duration());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.VIDEO, 1);
 
         VideoGenerateResponse response = aiVideoService.generateVideo(request);
 
@@ -389,6 +394,8 @@ public class GenerateController {
             @Valid @RequestBody BatchGenerateRequest request) {
         log.info("接收到批量生成分镜图请求 - projectId: {}, targetCount: {}, mode: {}",
                 projectId, request.targetIds().size(), request.mode());
+        int units = Math.max(1, request.targetIds().size() * request.getCountPerItemOrDefault());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, units);
 
         BatchGenerateResponse response = batchGenerationService.generateShotsBatch(projectId, request);
 
@@ -427,6 +434,8 @@ public class GenerateController {
             @Valid @RequestBody BatchGenerateRequest request) {
         log.info("接收到批量生成视频请求 - projectId: {}, targetCount: {}, mode: {}",
                 projectId, request.targetIds().size(), request.mode());
+        int units = Math.max(1, request.targetIds().size() * request.getCountPerItemOrDefault());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.VIDEO, units);
 
         BatchGenerateResponse response = batchGenerationService.generateVideosBatch(projectId, request);
 
@@ -451,6 +460,8 @@ public class GenerateController {
             @Valid @RequestBody BatchGenerateRequest request) {
         log.info("接收到批量生成角色画像请求 - projectId: {}, targetCount: {}, mode: {}",
                 projectId, request.targetIds().size(), request.mode());
+        int units = Math.max(1, request.targetIds().size() * request.getCountPerItemOrDefault());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, units);
 
         BatchGenerateResponse response = batchGenerationService.generateCharactersBatch(projectId, request);
 
@@ -475,6 +486,8 @@ public class GenerateController {
             @Valid @RequestBody BatchGenerateRequest request) {
         log.info("接收到批量生成场景画像请求 - projectId: {}, targetCount: {}, mode: {}",
                 projectId, request.targetIds().size(), request.mode());
+        int units = Math.max(1, request.targetIds().size() * request.getCountPerItemOrDefault());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, units);
 
         BatchGenerateResponse response = batchGenerationService.generateScenesBatch(projectId, request);
 
@@ -499,6 +512,8 @@ public class GenerateController {
             @Valid @RequestBody BatchGenerateRequest request) {
         log.info("接收到批量生成道具画像请求 - projectId: {}, targetCount: {}, mode: {}",
                 projectId, request.targetIds().size(), request.mode());
+        int units = Math.max(1, request.targetIds().size() * request.getCountPerItemOrDefault());
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, units);
 
         BatchGenerateResponse response = batchGenerationService.generatePropsBatch(projectId, request);
 
@@ -524,12 +539,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("characterId") Long characterId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个角色生成请求 - projectId: {}, characterId: {}",
                 projectId, characterId);
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleCharacter(
-                projectId, characterId, aspectRatio, model);
+                projectId, characterId, aspectRatio, model, customPrompt);
 
         log.info("单个角色生成任务已提交 - jobId: {}", response.jobId());
 
@@ -553,12 +570,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("sceneId") Long sceneId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个场景生成请求 - projectId: {}, sceneId: {}",
                 projectId, sceneId);
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleScene(
-                projectId, sceneId, aspectRatio, model);
+                projectId, sceneId, aspectRatio, model, customPrompt);
 
         log.info("单个场景生成任务已提交 - jobId: {}", response.jobId());
 
@@ -582,12 +601,14 @@ public class GenerateController {
             @PathVariable("projectId") Long projectId,
             @PathVariable("propId") Long propId,
             @RequestParam(required = false) String aspectRatio,
-            @RequestParam(required = false) String model) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String customPrompt) {
         log.info("接收到单个道具生成请求 - projectId: {}, propId: {}",
                 projectId, propId);
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleProp(
-                projectId, propId, aspectRatio, model);
+                projectId, propId, aspectRatio, model, customPrompt);
 
         log.info("单个道具生成任务已提交 - jobId: {}", response.jobId());
 
@@ -624,6 +645,7 @@ public class GenerateController {
             @RequestParam(required = false) String referenceImageUrl) {
         log.info("接收到单个分镜图生成请求 - projectId: {}, shotId: {}, hasCustomPrompt: {}, hasReferenceImage: {}",
                 projectId, shotId, customPrompt != null, referenceImageUrl != null);
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.IMAGE, 1);
 
         List<String> resolvedReferenceImageUrls = resolveReferenceImageUrls(referenceImageUrls, referenceImageUrl);
 
@@ -693,6 +715,7 @@ public class GenerateController {
                 request.scene() != null, 
                 request.characters() != null ? request.characters().size() : 0,
                 request.props() != null ? request.props().size() : 0);
+        guideRateLimiter.checkAndConsume(GuideRateLimiter.Category.VIDEO, 1);
 
         BatchGenerateResponse response = batchGenerationService.generateSingleShotVideo(
                 projectId, shotId, request);

@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla'
 import {
   type ChatMessage,
   type ChatSession,
-  type MessageType,
+  type ChatWorkspace,
   type SendCommand,
   toolboxApi,
 } from './api'
@@ -28,9 +28,10 @@ interface ChatState {
   refresh: () => Promise<void>
   remove: (id: number) => Promise<void>
   retry: () => Promise<boolean>
-  send: (content: string, model: string, type?: MessageType) => Promise<boolean>
+  send: (content: string, model: string) => Promise<boolean>
   sending: boolean
   sessions: ChatSession[]
+  workspace: ChatWorkspace | null
 }
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : '暂时无法连接服务，请重试'
@@ -90,6 +91,7 @@ export function createChatStore(
         sending: false,
         error: null,
         pending: readPending(),
+        workspace: null,
       })
     },
     sessions: [],
@@ -99,6 +101,7 @@ export function createChatStore(
     sending: false,
     error: null,
     pending: null,
+    workspace: null,
     clearError: () => set({ error: null }),
     async list() {
       const scope = authEpoch
@@ -112,7 +115,7 @@ export function createChatStore(
     async open(id) {
       const token = ++revision
       const version = dataVersion
-      set({ activeId: id, messages: [], loading: id !== null, error: null })
+      set({ activeId: id, messages: [], workspace: null, loading: id !== null, error: null })
       if (id === null) return
       try {
         const detail = await client.getSession(id)
@@ -127,6 +130,7 @@ export function createChatStore(
                       (item) => !detail.messages.some((saved) => saved.id === item.id),
                     ),
                   ],
+            workspace: detail.workspace ?? null,
             loading: false,
           })
       } catch (error) {
@@ -143,6 +147,7 @@ export function createChatStore(
         if (id === get().activeId && token === revision && version === dataVersion)
           set({
             messages: detail.messages,
+            workspace: detail.workspace ?? get().workspace,
             error: get().error?.startsWith('更新会话失败') ? null : get().error,
           })
       } catch (error) {
@@ -169,17 +174,15 @@ export function createChatStore(
       })
       return session.id
     },
-    async send(content, model, type = 'TEXT') {
-      if (type !== 'TEXT') {
-        set({ error: '图片和视频生成暂未开放，当前仅支持文字对话。' })
-        return false
-      }
-      if (!content.trim() || !model || get().sending || get().pending) return false
+    async send(content, model) {
+      const trimmed = content.trim()
+      const isGuide = trimmed.startsWith('guide:')
+      if (!trimmed || (!isGuide && !model) || get().sending || get().pending) return false
       const id = get().activeId
       if (id === null) return false
       const pending: PendingSend = {
         sessionId: id,
-        command: { clientRequestId: uuid(), type, model, content: content.trim() },
+        command: { clientRequestId: uuid(), type: 'TEXT', model: model || '', content: trimmed },
       }
       savePending(pending)
       set({ pending })
@@ -220,7 +223,10 @@ export function createChatStore(
           set({
             pending: null,
             sending: false,
-            error: `消息未受理：${errorText(error)}。请调整后重新发送。`,
+            error:
+              code === 40006
+                ? errorText(error)
+                : `消息未受理：${errorText(error)}。请调整后重新发送。`,
           })
           return false
         }

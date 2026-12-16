@@ -161,8 +161,10 @@ export async function pollGenerationJob(
 }
 
 export interface JobBackedHistoryItem extends ExpiringHistoryItem {
+  errorMessage?: string
   id: number
   resultUrl: string
+  status?: 'FAILED' | 'PENDING' | 'SUCCEEDED'
 }
 
 export async function hydrateMissingJobUrls<T extends JobBackedHistoryItem>(
@@ -171,10 +173,18 @@ export async function hydrateMissingJobUrls<T extends JobBackedHistoryItem>(
 ): Promise<T[]> {
   return Promise.all(
     records.map(async (record) => {
-      if (record.resultUrl) return record
+      if (record.resultUrl || record.status === 'FAILED') return record
       try {
         const job = await getJobStatus(record.id)
-        return job.resultUrl ? { ...record, resultUrl: job.resultUrl } : record
+        if (job.resultUrl) return { ...record, errorMessage: undefined, resultUrl: job.resultUrl, status: 'SUCCEEDED' }
+        if (job.status === 'FAILED' || job.status === 'CANCELED') {
+          return {
+            ...record,
+            errorMessage: job.errorMessage || (job.status === 'CANCELED' ? '生成任务已取消' : '生成失败'),
+            status: 'FAILED',
+          }
+        }
+        return record
       } catch {
         return record
       }

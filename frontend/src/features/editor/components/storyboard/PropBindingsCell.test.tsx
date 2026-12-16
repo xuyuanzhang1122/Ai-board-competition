@@ -2,8 +2,9 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { BoundPropVO, StoryboardShotVO } from '@/shared/types/api'
+import type { BoundCharacterVO, BoundPropVO, StoryboardShotVO } from '@/shared/types/api'
 
+import { CharacterBindingsCell } from './CharacterBindingsCell'
 import { PropBindingList } from './PropBindingList'
 import { PropBindingsCell } from './PropBindingsCell'
 import type { ShotAssetBindings } from './useShotAssetBindings'
@@ -54,4 +55,20 @@ describe('shot prop bindings', () => {
       }
     },
   )
+
+  it('caps character bindings grid to 6 slots (4 tiles + overflow tag + add button) when > 5 characters', () => {
+    const characters: BoundCharacterVO[] = Array.from({ length: 7 }, (_, index) => ({
+      bindingId: index + 200,
+      characterId: index + 1,
+      characterName: `角色${index + 1}`,
+      thumbnailUrl: null,
+    }))
+    const shot = { characters } as StoryboardShotVO
+    const bindings = { characters: [] } as unknown as ShotAssetBindings
+    const html = renderToStaticMarkup(<CharacterBindingsCell bindings={bindings} shot={shot} />)
+    expect(html).toContain('角色4')
+    expect(html).not.toContain('角色5')
+    expect(html).toContain('+3')
+    expect(html).toContain('添加角色')
+  })
 })

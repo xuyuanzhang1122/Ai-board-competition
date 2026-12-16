@@ -31,6 +31,8 @@ import java.util.Set;
 public class OfficialTextProvider implements TextGenerationProvider, DisposableBean {
     private static final Set<String> MIMO_ENDPOINTS = Set.of(
             "https://api.xiaomimimo.com/v1", "https://token-plan-cn.xiaomimimo.com/v1");
+    private static final int MIMO_MIN_COMPLETION_TOKENS = 8192;
+    private static final int MAX_COMPLETION_TOKENS = 32768;
     private final TextProviderProperties properties;
     private final TextModelAccess modelAccess;
     private final TextBudgetPolicy budgetPolicy;
@@ -136,14 +138,17 @@ public class OfficialTextProvider implements TextGenerationProvider, DisposableB
         body.put("model", modelAccess.definition(model).apiModelId());
         body.put("messages",messages.stream().map(turn -> Map.of("role",turn.role(),"content",turn.content())).toList());
         body.put("stream", false);
-        body.put(deepseek ? "max_tokens" : "max_completion_tokens", maxTokens);
+        int effectiveMaxTokens = deepseek
+                ? maxTokens
+                : Math.min(MAX_COMPLETION_TOKENS, Math.max(maxTokens, MIMO_MIN_COMPLETION_TOKENS));
+        body.put(deepseek ? "max_tokens" : "max_completion_tokens", effectiveMaxTokens);
         if (temperature != null) body.put("temperature", temperature);
         // Both official APIs default to thinking; keep the bounded text-only contract explicit.
         body.put("thinking", Map.of("type", "disabled"));
         if (!deepseek && topP != null) body.put("top_p", topP);
 
         var reservation = properties.isUnlimitedText() ? null
-                : budgetLedger.reserve(budgetPolicy.quote(model, maxTokens), UserContext.getUserId());
+                : budgetLedger.reserve(budgetPolicy.quote(model, effectiveMaxTokens), UserContext.getUserId());
         String unrestrictedAuditId=reservation==null
                 ? budgetLedger.beginUnrestricted(model,UserContext.getUserId()) : null;
         TextGenerationResult result;
@@ -172,8 +177,12 @@ public class OfficialTextProvider implements TextGenerationProvider, DisposableB
             observed = new TextBudgetLedger.Usage(root == null ? null : root.path("model").asText(null),
                     root == null ? null : root.path("id").asText(null), input, output, tokens);
             JsonNode choice = root == null ? null : root.path("choices").path(0);
-            if (choice == null || !choice.path("message").path("content").isTextual()
-                    || choice.path("message").path("content").asText().isBlank()) {
+            JsonNode messageNode = choice == null ? mapper.missingNode() : choice.path("message");
+            if (choice == null || !messageNode.path("content").isTextual()
+                    || messageNode.path("content").asText().isBlank()) {
+                if (!deepseek && hasReasoningTokens(usage, messageNode)) {
+                    throw new BusinessException(ResultCode.AI_SERVICE_ERROR, "MiMo 推理用尽了输出额度，没有返回正文");
+                }
                 throw new BusinessException(ResultCode.AI_SERVICE_ERROR, "文本供应商未返回完整有效结果");
             }
             if (!"stop".equals(choice.path("finish_reason").asText()))
@@ -227,5 +236,14 @@ public class OfficialTextProvider implements TextGenerationProvider, DisposableB
 
     private boolean invalidTokenField(JsonNode node) {
         return !node.isMissingNode() && !node.isNull() && tokenCount(node) == null;
+    }
+
+    private boolean hasReasoningTokens(JsonNode usage, JsonNode messageNode) {
+        Integer detailReasoning = tokenCount(usage.path("completion_tokens_details").path("reasoning_tokens"));
+        if (detailReasoning != null && detailReasoning > 0) return true;
+        Integer topReasoning = tokenCount(usage.path("reasoning_tokens"));
+        if (topReasoning != null && topReasoning > 0) return true;
+        JsonNode reasoningContent = messageNode.path("reasoning_content");
+        return reasoningContent.isTextual() && !reasoningContent.asText().isBlank();
     }
 }

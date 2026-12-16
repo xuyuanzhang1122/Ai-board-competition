@@ -7,6 +7,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -40,13 +41,12 @@ public class GlobalExceptionHandler {
      * 处理业务异常
      */
     @ExceptionHandler(BusinessException.class)
-    public Result<Object> handleBusinessException(BusinessException e, HttpServletRequest request) {
+    public ResponseEntity<Result<Object>> handleBusinessException(BusinessException e, HttpServletRequest request) {
         log.warn("业务异常 [{}] {}: {}", request.getMethod(), request.getRequestURI(), e.getMessage());
-
-        if (e.getData() != null) {
-            return Result.error(e.getCode(), e.getMessage());
-        }
-        return Result.error(e.getCode(), e.getMessage());
+        HttpStatus status = e.getCode() == ResultCode.REQUEST_TOO_FREQUENT.getCode()
+                ? HttpStatus.TOO_MANY_REQUESTS
+                : HttpStatus.OK;
+        return ResponseEntity.status(status).body(Result.error(e.getCode(), e.getMessage()));
     }
 
     // ==================== 参数校验异常 ====================

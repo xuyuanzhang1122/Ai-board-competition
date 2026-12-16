@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { AssetStatusVO } from '@/shared/types/api'
 
-import { highlightScript } from '../../utils/script-highlight'
+import { HIGHLIGHT_COLORS, highlightScript } from '../../utils/script-highlight'
 import { canRegenerateAsset, getAssetClickIntent } from './asset-state'
 import { calculateHoverPosition, createHoverPreviewController } from './hover-preview'
 import { MAX_SHOT_SCRIPT_LENGTH, normalizeShotScriptDraft } from './shot-script-utils'
@@ -126,6 +126,6 @@ describe('storyboard leaf behavior', () => {
 })
 
 const HIGHLIGHT_MARKERS = {
-  character: 'color:#0891b2;font-weight:500',
-  prop: 'color:#9333ea;font-weight:500',
+  character: `color:${HIGHLIGHT_COLORS.character};font-weight:500`,
+  prop: `color:${HIGHLIGHT_COLORS.prop};font-weight:500`,
 }

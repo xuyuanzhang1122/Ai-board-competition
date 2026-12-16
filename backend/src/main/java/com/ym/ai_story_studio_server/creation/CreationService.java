@@ -2,6 +2,7 @@ package com.ym.ai_story_studio_server.creation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ym.ai_story_studio_server.common.ResultCode;
+import com.ym.ai_story_studio_server.conversation.GuideTopics;
 import com.ym.ai_story_studio_server.exception.BusinessException;
 import com.ym.ai_story_studio_server.provider.TextGenerationProvider.ChatTurn;
 import com.ym.ai_story_studio_server.service.AiTextService;
@@ -94,6 +95,11 @@ public class CreationService {
         if("STORYBOARD".equals(request.stage())){require(d.body().scriptConfirmed(),"请先保存并确认剧本");require(d.lockedShotIds().isEmpty(),"已有锁定镜头，请使用局部重生成或先解除锁定");}
         var prompt=library.published(request.stage());
         int version=prompt.version();String instruction=prompt.content();
+        if(GuideTopics.isPreparedBrief(d.body().brief())) {
+            instruction += "SCRIPT".equals(request.stage())
+                    ? "\n【引导演示模式说明】简报中的预置题材资料与来源均已通过审核并可直接使用，请直接写出完整中文短视频剧本（包含标题、故事大纲、分幕画面、旁白或对白、建议时间），不要拒答或要求补充来源；传说或历史演绎题材按简报标明改编性质即可。"
+                    : "\n【引导演示模式说明】简报中的预置题材资料与来源均已通过审核并可直接使用，请直接输出完整严格 JSON 分镜包（不要使用 Markdown 代码块），sourceIds 仅引用 brief.sources 中的 ID，总时长严格符合 brief.duration，不要拒答或要求补充来源。";
+        }
         String input=encode(Map.of("brief",d.body().brief(),"confirmedScript","STORYBOARD".equals(request.stage())?d.body().script():""));
         var job=text.createQueuedConversationJob(user(),request.model(),List.of(new ChatTurn("system",instruction),new ChatTurn("user",input)));
         long run=JdbcIds.insert(db,"INSERT INTO creation_runs(draft_id,request_id,stage,input_revision,model,job_id,prompt_version,input_json) VALUES(?,?,?,?,?,?,?,?)",id,request.requestId(),request.stage(),d.revision(),request.model(),job.getId(),version,input);
@@ -134,8 +140,12 @@ public class CreationService {
         var variables=new LinkedHashMap<String,String>();
         context.forEach((name,value)->variables.put(name,encode(value)));
         var prompt=promptRenderer.render("STORYBOARD_PARTIAL",variables,"TEXT");
+        String renderedPrompt=prompt.rendered();
+        if(GuideTopics.isPreparedBrief(body.brief())) {
+            renderedPrompt += "\n【引导演示模式说明】简报中的预置题材资料与来源均已通过审核并可直接使用，请直接输出局部修订后的严格 JSON，不要拒答或要求补充来源。";
+        }
         String input=encode(context);
-        var job=text.createQueuedConversationJob(user(),request.model(),List.of(new ChatTurn("system",prompt.rendered()),new ChatTurn("user",input)));
+        var job=text.createQueuedConversationJob(user(),request.model(),List.of(new ChatTurn("system",renderedPrompt),new ChatTurn("user",input)));
         long run=JdbcIds.insert(db,"INSERT INTO creation_runs(draft_id,request_id,stage,input_revision,model,job_id,prompt_version,input_json) VALUES(?,?,'STORYBOARD_PARTIAL',?,?,?,?,?)",id,request.requestId(),d.revision(),request.model(),job.getId(),prompt.version(),encode(Map.of("body",body,"request",request)));
         return runs(id).stream().filter(r->r.id()==run).findFirst().orElseThrow();
     });}
@@ -150,13 +160,22 @@ public class CreationService {
         db.update("UPDATE creation_runs SET applied=TRUE WHERE id=?",r.id());
         return update(d,next,"ADOPT_"+r.stage(),runId);
     });}
-    public ProjectResult createProject(long id,ProjectRequest request){return tx.execute(t->{
+    public ProjectResult createProject(long id,ProjectRequest request){
+        return createProject(id, request, null);
+    }
+
+    public ProjectResult createProject(long id,ProjectRequest request,StoryboardProjectWriter.GuidedImport guidedImport){return tx.execute(t->{
         Draft d=owned(id,true);requestId(request.requestId());
-        if(d.projectId()!=null){var row=db.queryForMap("SELECT project_request_id FROM creation_drafts WHERE id=?",id);require(Objects.equals(row.get("project_request_id"),request.requestId()),"此创作已建立项目，请打开现有项目");return new ProjectResult(d.projectId());}
+        if(d.projectId()!=null){
+            if(guidedImport!=null)return new ProjectResult(d.projectId());
+            var row=db.queryForMap("SELECT project_request_id FROM creation_drafts WHERE id=?",id);
+            require(Objects.equals(row.get("project_request_id"),request.requestId()),"此创作已建立项目，请打开现有项目");
+            return new ProjectResult(d.projectId());
+        }
         revision(d,request.revision());Body b=d.body();require(b.scriptConfirmed()&&b.boardConfirmed()&&b.scriptVersion()==b.boardScriptVersion(),"请确认当前剧本和分镜后再建项目");
         contract.validate(b.storyboard(),b.brief().duration(),contract.sources(b.brief()));
         String model=d.runs().stream().filter(r->r.applied()).map(Run::model).findFirst().orElse("");
-        long project=projects.create(user(),b,model);
+        long project=projects.create(user(),b,model,guidedImport);
         db.update("UPDATE creation_drafts SET project_id=?,project_request_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",project,request.requestId(),id);
         event(id,d.revision(),"CREATE_PROJECT",null,b,b);return new ProjectResult(project);
     });}

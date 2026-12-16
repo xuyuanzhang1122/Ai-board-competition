@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { notify } from '@/shared/feedback/feedback'
 import type { StoryboardShotVO } from '@/shared/types/api'
 
+import { isPresetReferenceAsset } from '../panels/default-panel-data'
 import { getSceneName } from './asset-binding-utils'
 import { AssetSelectionModal } from './AssetSelectionModal'
 import { BindingTile } from './BindingTile'
@@ -30,6 +31,14 @@ export function SceneBindingCell({ bindings, shot }: SceneBindingCellProps) {
       <div className="grid w-full grid-cols-2 gap-1.5">
         {shot.scene ? (
           <BindingTile
+            badge={
+              isPresetReferenceAsset({
+                imageUrl: shot.scene.thumbnailUrl,
+                name: shot.scene.sceneName,
+              })
+                ? '预生成/历史结果'
+                : undefined
+            }
             imageUrl={shot.scene.thumbnailUrl}
             name={shot.scene.sceneName}
             previewKey={`scene-${shot.scene.bindingId}`}

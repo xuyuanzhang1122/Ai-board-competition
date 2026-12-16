@@ -11,6 +11,7 @@ import { uploadReferenceImage } from '../generation-helpers'
 import { GenerationSettings } from '../GenerationSettings'
 import { mediaUnavailableMessage } from '../panel-target'
 import { usePanelTarget } from '../usePanelTarget'
+import { useProjectStore } from '../../../project-store'
 import { defaultNotifier } from './notifier'
 import type { EditableAssetType } from './types'
 import { assetTypeLabel } from './useAssetDescriptionParser'
@@ -55,6 +56,7 @@ export function AssetCustomTab({
   referenceImageUrl,
 }: AssetCustomTabProps) {
   const target = usePanelTarget(`reference-${assetType}`, projectId ?? 'none')
+  const isGuided = useProjectStore((state) => Boolean(state.currentProject?.guided))
   const unavailableMessage = mediaUnavailableMessage(modelsLoading, models)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isUploadingReference, setIsUploadingReference] = useState(false)
@@ -111,6 +113,11 @@ export function AssetCustomTab({
           {unavailableMessage}
         </p>
       ) : null}
+      {isGuided ? (
+        <p className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-700">
+          引导演示：使用已准备好的画面描述
+        </p>
+      ) : null}
       <div className="asset-description-row">
         <div className="shrink-0">
           <input
@@ -137,8 +144,8 @@ export function AssetCustomTab({
             </div>
           ) : (
             <button
-              className="flex size-28 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-slate-300 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60"
-              disabled={isUploadingReference}
+              className="flex size-28 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={isUploadingReference || isGuided}
               type="button"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -152,8 +159,8 @@ export function AssetCustomTab({
 
         <div className="asset-description relative">
           {isParsing ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-slate-100/80">
-              <div className="flex items-center gap-2 text-slate-600">
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-[#181c22]/80 backdrop-blur-[1px]">
+              <div className="flex items-center gap-2 text-slate-200">
                 <Loader2 className="size-5 animate-spin" />
                 <span className="text-sm font-medium">
                   AI正在解析
@@ -170,13 +177,16 @@ export function AssetCustomTab({
 
           <TextArea
             className="w-full"
-            disabled={isParsing}
+            disabled={isParsing || isGuided}
             placeholder={`填写用于AI生图的${assetTypeLabel(assetType)}描述`}
+            readOnly={isGuided}
             resize={false}
             rows={8}
             style={{ minHeight: 178 }}
             value={aiDescription}
-            onChange={(event) => onAiDescriptionChange(event.target.value)}
+            onChange={(event) => {
+              if (!isGuided) onAiDescriptionChange(event.target.value)
+            }}
           />
 
           {parseError ? (
@@ -194,10 +204,7 @@ export function AssetCustomTab({
       <div className="asset-generation-footer">
         <GenerationSettings
           pending={models.length === 0}
-          summary={
-            models.find((item) => item.code === modelCode)?.name ||
-            '尚无可用图片模型'
-          }
+          summary={`${models.find((item) => item.code === modelCode)?.name || '尚无可用图片模型'} · ${aspectRatio}`}
         >
           <Select
             disabled={modelsLoading || models.length === 0}
@@ -226,7 +233,13 @@ export function AssetCustomTab({
           type="primary"
           onClick={() => void onGenerate()}
         >
-          {models.length === 0 ? 'AI 生成图片 · 待接入' : 'AI 生成'}
+          {models.length === 0
+            ? 'AI 生成图片 · 待接入'
+            : isGuided
+              ? assetType === 'scene'
+                ? '按介绍生成背景'
+                : '按介绍生成形象'
+              : 'AI 生成'}
         </Button>
       </div>
     </div>

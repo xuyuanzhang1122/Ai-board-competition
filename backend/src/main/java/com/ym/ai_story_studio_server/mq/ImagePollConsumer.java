@@ -37,7 +37,8 @@ public class ImagePollConsumer {
 
     @RabbitListener(
             queues = MQConstant.QUEUE_IMAGE_POLL,
-            concurrency = "${rabbit.workers.image-poll:8}"
+            concurrency = "${rabbit.workers.image-poll:8}",
+            ackMode = "MANUAL"
     )
     public void handle(ImagePollMessage payload, Message message, Channel channel) throws Exception {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();

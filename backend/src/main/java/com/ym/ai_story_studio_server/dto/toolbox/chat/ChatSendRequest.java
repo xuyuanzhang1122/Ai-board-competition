@@ -7,6 +7,6 @@ import jakarta.validation.constraints.Size;
 public record ChatSendRequest(
         @NotBlank @Size(max=80) String clientRequestId,
         @NotBlank @Pattern(regexp="TEXT|IMAGE|VIDEO") String type,
-        @NotBlank @Size(max=100) String model,
+        @Size(max=100) String model,
         @NotBlank @Size(max=10000) String content,
         @Size(max=20) String aspectRatio) {}

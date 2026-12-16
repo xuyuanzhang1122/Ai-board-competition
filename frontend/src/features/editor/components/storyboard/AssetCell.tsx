@@ -3,6 +3,7 @@ import { CircleAlert, ImagePlus, LoaderCircle, PlayCircle, Trash2 } from 'lucide
 
 import type { AssetStatusVO } from '@/shared/types/api'
 
+import { getGuidedBackupLabel } from '../../guided-backup'
 import { ASSET_STATUS_PRESENTATION, getAssetClickIntent } from './asset-state'
 
 interface AssetCellProps {
@@ -69,10 +70,16 @@ export function AssetCell({
     else if (intent === 'generate') onGenerate?.()
   }
 
+  const failureReason = asset.status === 'FAILED' && asset.errorMessage ? asset.errorMessage : null
+  const backupLabel =
+    asset.status === 'READY'
+      ? getGuidedBackupLabel({ sourceLabel: asset.sourceLabel, url: asset.currentUrl })
+      : null
+
   return (
     <div
       className={`group relative h-20 w-full shrink-0 overflow-hidden rounded-lg border bg-white transition hover:bg-slate-50 ${presentation.borderClass}`}
-      title={`${presentation.label} · ${asset.totalVersions} 个版本`}
+      title={failureReason ? `${presentation.label}：${failureReason}` : `${presentation.label} · ${asset.totalVersions} 个版本`}
     >
       <button
         aria-label={`${label}：${presentation.label}`}
@@ -107,7 +114,20 @@ export function AssetCell({
             {presentation.label}
           </span>
         ) : null}
+        {failureReason ? (
+          <span className="max-w-full truncate px-1.5 text-[10px] text-rose-500">
+            {failureReason}
+          </span>
+        ) : null}
       </button>
+      {backupLabel ? (
+        <span
+          className="pointer-events-none absolute bottom-1 left-1 rounded bg-amber-900/85 px-1.5 py-0.5 text-[10px] font-medium text-amber-50"
+          data-testid="guided-backup-badge"
+        >
+          {backupLabel}
+        </span>
+      ) : null}
       {asset.status === 'READY' && onDelete ? (
         <ActionIcon
           className="!absolute left-1 top-1 opacity-0 transition-opacity group-hover:opacity-100"

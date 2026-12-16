@@ -2,7 +2,7 @@ import './home.css'
 
 import { ActionIcon, Button, Input } from '@lobehub/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, FolderPlus, PenLine, Plus, Search, Sparkles, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, FolderPlus, MessagesSquare, Plus, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -197,14 +197,9 @@ export function HomePage() {
         </section>
 
         <div className="home-entry-grid">
-          <button className="home-entry" type="button" onClick={() => navigate('/brainstorm')}>
-            <span className="home-entry-icon"><Sparkles aria-hidden size={21} /></span>
-            <span><strong>头脑风暴</strong><small>资料与大纲创作</small></span>
-            <ArrowUpRight aria-hidden className="home-entry-arrow" size={18} />
-          </button>
-          <button className="home-entry" type="button" onClick={() => navigate('/creation')}>
-            <span className="home-entry-icon"><PenLine aria-hidden size={21} /></span>
-            <span><strong>落笔生辉</strong><small>从简报生成剧本与分镜</small></span>
+          <button className="home-entry" type="button" onClick={() => navigate('/toolbox')}>
+            <span className="home-entry-icon"><MessagesSquare aria-hidden size={21} /></span>
+            <span><strong>指引创作</strong><small>点选已准备的标题，完成剧本、分镜和画面</small></span>
             <ArrowUpRight aria-hidden className="home-entry-arrow" size={18} />
           </button>
         </div>

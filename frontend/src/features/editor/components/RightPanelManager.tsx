@@ -77,7 +77,7 @@ export function RightPanelManager({
   const token = useUserStore((state) => state.token)
   const projectId = useEditorStore((state) => state.projectId)
 
-  return <div key={JSON.stringify([userId, token, projectId])}>{createRightPanelElement(
+  return <div className="h-full" key={JSON.stringify([userId, token, projectId])}>{createRightPanelElement(
     { currentPanelType, panelData, panelKey },
     closePanel,
     components,

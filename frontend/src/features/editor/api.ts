@@ -322,6 +322,12 @@ export const generationApi = {
   ): Promise<BatchGenerateResponse> {
     return api.post(`/projects/${projectId}/generate/characters`, request)
   },
+  generatePropsBatch(
+    projectId: number,
+    request: BatchGenerateRequest,
+  ): Promise<BatchGenerateResponse> {
+    return api.post(`/projects/${projectId}/generate/props`, request)
+  },
   generateScenesBatch(
     projectId: number,
     request: BatchGenerateRequest,
@@ -533,5 +539,19 @@ export const exportApi = {
   },
   submitExportTask(projectId: number, request: ExportRequest): Promise<ExportResponse> {
     return api.post(`/projects/${projectId}/export`, request)
+  },
+}
+
+export const guidedBackupApi = {
+  apply(
+    projectId: number,
+    request: import('@/shared/types/api').GuidedBackupApplyRequest = { scope: 'ALL' },
+  ): Promise<import('@/shared/types/api').GuidedBackupApplyResultVO> {
+    return api.post(`/projects/${projectId}/guided-backup/apply`, request)
+  },
+  getAvailability(
+    projectId: number,
+  ): Promise<import('@/shared/types/api').GuidedBackupAvailabilityVO> {
+    return api.get(`/projects/${projectId}/guided-backup/availability`)
   },
 }

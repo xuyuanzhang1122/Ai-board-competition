@@ -10,6 +10,8 @@ backend/src/main/resources/application-*.yml
 # ── Backend runtime / build artifacts ──
 backend/target/
 backend/uploads/
+uploads/
+/uploads/
 backend/logs/
 backend/mvn-spring-boot.log
 backend/mvn-spring-boot.err.log

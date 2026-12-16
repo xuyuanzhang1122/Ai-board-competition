@@ -1,12 +1,13 @@
 package com.ym.ai_story_studio_server.dto.ai;
 
+import com.ym.ai_story_studio_server.validation.MediaReferenceUrl;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.hibernate.validator.constraints.URL;
 
 import java.io.Serializable;
 import java.util.List;
@@ -54,18 +55,19 @@ public record ShotVideoGenerateRequest(
         )
         String size,
 
-        @URL(message = "参考图URL格式不正确")
+        @MediaReferenceUrl(message = "参考图URL格式不正确")
         String referenceImageUrl,
 
         @Size(max = 100, message = "模型编码不能超过100个字符")
         String model,
 
+        @Valid
         @NotNull(message = "缺少场景画像资产，禁止生成视频")
         AssetResource scene,
 
-        List<AssetResource> characters,
+        List<@Valid AssetResource> characters,
 
-        List<AssetResource> props
+        List<@Valid AssetResource> props
 ) {
     /**
      * 资产资源
@@ -77,6 +79,7 @@ public record ShotVideoGenerateRequest(
     public record AssetResource(
             @NotNull Long id,
             String name,
+            @MediaReferenceUrl(message = "参考图URL格式不正确")
             String thumbnailUrl
     ) implements Serializable {
         private static final long serialVersionUID = 1L;

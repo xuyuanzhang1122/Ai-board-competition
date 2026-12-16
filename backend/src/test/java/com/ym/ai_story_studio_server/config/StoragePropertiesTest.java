@@ -85,7 +85,34 @@ class StoragePropertiesTest {
             StorageProperties.LocalConfig localConfig = properties.getLocal();
 
             assertThat(localConfig.getBasePath()).isEqualTo("./uploads");
+            assertThat(localConfig.getPath()).isEqualTo("./uploads");
             assertThat(localConfig.getUrlPrefix()).isEqualTo("/uploads");
+        }
+
+        @Test
+        @DisplayName("storage.local.path 别名可绑定到 basePath 并驱动本地存储")
+        void localPathAlias_BindsToBasePathAndLocalStorage(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+            var source = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
+                    java.util.Map.of(
+                            "storage.local.path", tempDir.toString(),
+                            "storage.local.url-prefix", "/media-files"
+                    ));
+            StorageProperties bound = new org.springframework.boot.context.properties.bind.Binder(source)
+                    .bind("storage", StorageProperties.class)
+                    .get();
+
+            assertThat(bound.getLocal().getBasePath()).isEqualTo(tempDir.toString());
+            assertThat(bound.getLocal().getPath()).isEqualTo(tempDir.toString());
+            assertThat(bound.getLocal().getUrlPrefix()).isEqualTo("/media-files");
+
+            var localStorage = new com.ym.ai_story_studio_server.service.impl.LocalStorageServiceImpl(bound);
+            localStorage.init();
+            String url = localStorage.uploadAsset(
+                    new java.io.ByteArrayInputStream("img".getBytes()), "guide-eight-immortals.png", "image/png");
+            assertThat(url).startsWith("/media-files/assets/");
+            try (var stream = java.nio.file.Files.walk(tempDir)) {
+                assertThat(stream.filter(java.nio.file.Files::isRegularFile).count()).isEqualTo(1);
+            }
         }
     }
 

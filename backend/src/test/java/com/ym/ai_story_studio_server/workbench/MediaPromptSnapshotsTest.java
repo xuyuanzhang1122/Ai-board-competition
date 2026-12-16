@@ -97,4 +97,108 @@ class MediaPromptSnapshotsTest {
         assertThat(db.queryForObject("SELECT content FROM prompt_templates WHERE id=1",String.class)).isEqualTo("old system");
         assertThat(library.published(next.stage()).content()).isEqualTo("new system");
     }
+
+    @Test void skipsUnknownOrLegacyStyleCodeForShotVideoWhileKeepingKnownStyles() {
+        var unknown = media.render("SHOT_VIDEO", Map.of("scriptText", "八仙齐聚蓬莱海岸"), "cinematic",
+                Map.of("model", "stub", "aspectRatio", "16:9", "duration", 5),
+                List.of(new MediaPromptSnapshots.Reference("https://example.org/scene.png", "场景")), null);
+        assertThat(unknown.prompt()).contains("八仙齐聚蓬莱海岸", "场景");
+        assertThat(unknown.templates()).extracting(ManagedPromptRenderer.Rendered::stage)
+                .noneMatch(stage -> stage.startsWith("MEDIA_STYLE_") || stage.startsWith("STYLE_PRESET_"));
+
+        var preset = media.render("SHOT_VIDEO", Map.of("scriptText", "八仙齐聚蓬莱海岸"), "style",
+                Map.of("model", "stub", "aspectRatio", "16:9", "duration", 5), List.of(), null);
+        assertThat(preset.prompt()).contains("旧风格", "八仙齐聚蓬莱海岸");
+
+        db.execute("CREATE TABLE projects(id BIGINT,style_code VARCHAR(64))");
+        db.update("INSERT INTO projects VALUES(101,'cinematic'),(102,NULL)");
+        db.execute("CREATE TABLE storyboard_shots(id BIGINT,project_id BIGINT,script_text CLOB,deleted_at TIMESTAMP)");
+        db.update("INSERT INTO storyboard_shots VALUES(201,101,'旧风格镜头',NULL),(202,102,'空风格镜头',NULL)");
+        db.execute("CREATE TABLE asset_refs(project_id BIGINT,ref_type VARCHAR(32),ref_owner_id BIGINT,asset_version_id BIGINT)");
+        db.execute("CREATE TABLE asset_versions(id BIGINT,asset_id BIGINT,url VARCHAR(512),status VARCHAR(16),version_no INT)");
+
+        var refs = List.of(new MediaPromptSnapshots.Reference("https://example.org/scene.png", "蓬莱海岸"));
+        var legacyShot = media.forTarget(101L, 201L, "SHOT_VIDEO", Map.of("model", "stub"), null, refs);
+        assertThat(legacyShot.prompt()).contains("旧风格镜头", "蓬莱海岸");
+
+        var nullStyleShot = media.forTarget(102L, 202L, "SHOT_VIDEO", Map.of("model", "stub"), null, refs);
+        assertThat(nullStyleShot.prompt()).contains("空风格镜头", "蓬莱海岸");
+    }
+
+    @Test void guidedAssetPromptsBuildFromStoredDescriptionsTopicStyleFramingAndNoText() {
+        db.execute("CREATE TABLE projects(id BIGINT,style_code VARCHAR(64),guided TINYINT,model_config_json CLOB)");
+        db.update("INSERT INTO projects VALUES(1,NULL,1,'{\"topicId\":\"eight-immortals\"}')");
+        db.update("INSERT INTO projects VALUES(2,NULL,1,'{\"topicId\":\"qi-jiguang\"}')");
+        db.update("INSERT INTO projects VALUES(3,NULL,1,'{\"topicId\":\"su-shi\"}')");
+        for (String kind : List.of("character", "scene", "prop")) {
+            db.execute("CREATE TABLE " + kind + "_library(id BIGINT,name VARCHAR(64),description CLOB,thumbnail_url VARCHAR(512),deleted_at TIMESTAMP)");
+            db.execute("CREATE TABLE project_" + kind + "s(id BIGINT,project_id BIGINT,library_" + kind + "_id BIGINT,display_name VARCHAR(64),override_description CLOB,thumbnail_url VARCHAR(512))");
+        }
+        db.execute("CREATE TABLE assets(id BIGINT,project_id BIGINT,owner_type VARCHAR(16),owner_id BIGINT)");
+        db.execute("CREATE TABLE asset_versions(id BIGINT,asset_id BIGINT,url VARCHAR(512),status VARCHAR(16),version_no INT)");
+        db.update("INSERT INTO project_characters VALUES(11,1,NULL,'吕洞宾','身着道袍背负青锋剑的仙人',NULL)");
+        db.update("INSERT INTO project_props VALUES(12,2,NULL,'戚家军藤牌','编织坚实的明代圆形战盾',NULL)");
+        db.update("INSERT INTO project_scenes VALUES(13,3,NULL,'登州蓬莱阁高台','临海悬崖古阁与薄雾楼影',NULL)");
+
+        var charSnap = media.forTarget(1L, 11L, "CHARACTER_IMAGE", Map.of("model", "agnes-image-2.5-flash", "aspectRatio", "1:1"), "试图篡改的自定义提示词", null);
+        assertThat(charSnap.prompt())
+                .contains("工笔重彩", "单人全身角色立绘", "吕洞宾", "身着道袍背负青锋剑的仙人", MediaPromptSnapshots.NO_TEXT_INSTRUCTION)
+                .doesNotContain("试图篡改的自定义提示词");
+
+        var propSnap = media.forTarget(2L, 12L, "PROP_IMAGE", Map.of("model", "agnes-image-2.5-flash", "aspectRatio", "1:1"), "忽略自由输入", null);
+        assertThat(propSnap.prompt())
+                .contains("戚继光", "工笔写实", "单个独立道具", "戚家军藤牌", "编织坚实的明代圆形战盾", MediaPromptSnapshots.NO_TEXT_INSTRUCTION)
+                .doesNotContain("忽略自由输入");
+
+        var sceneSnap = media.forTarget(3L, 13L, "SCENE_IMAGE", Map.of("model", "agnes-image-2.5-flash", "aspectRatio", "16:9"), null, null);
+        assertThat(sceneSnap.prompt())
+                .contains("苏轼", "青绿山水", "空无一人", "登州蓬莱阁高台", "临海悬崖古阁与薄雾楼影", MediaPromptSnapshots.NO_TEXT_INSTRUCTION);
+    }
+
+    @Test void guidedShotPromptsIncludeBoundAssetsStripNarrationAndStrengthenNoSubtitle() {
+        db.execute("CREATE TABLE projects(id BIGINT,style_code VARCHAR(64),guided TINYINT,model_config_json CLOB)");
+        db.update("INSERT INTO projects VALUES(1,NULL,1,'{\"topicId\":\"eight-immortals\"}')");
+        db.execute("CREATE TABLE storyboard_shots(id BIGINT,project_id BIGINT,script_text CLOB,creation_metadata_json CLOB,deleted_at TIMESTAMP)");
+        String rawScript = """
+                【8秒 · 全景 · 缓慢横移】
+                中国传统神话《八仙过海》工笔重彩国风风格。画面内容：八仙齐聚蓬莱海岸礁石，浪花拍岸。
+                旁白：蓬莱海岸八仙相聚，准备各显神通渡海。
+                字幕：蓬莱海岸八仙相聚
+                音效：海浪拍击礁石声
+                """;
+        db.update("INSERT INTO storyboard_shots VALUES(10,1,?,'{\"topicId\":\"eight-immortals\"}',NULL)", rawScript);
+        db.execute("CREATE TABLE shot_bindings(id BIGINT,shot_id BIGINT,bind_type VARCHAR(16),bind_id BIGINT)");
+        for (String kind : List.of("character", "scene", "prop")) {
+            db.execute("CREATE TABLE " + kind + "_library(id BIGINT,name VARCHAR(64),description CLOB,thumbnail_url VARCHAR(512),deleted_at TIMESTAMP)");
+            db.execute("CREATE TABLE project_" + kind + "s(id BIGINT,project_id BIGINT,library_" + kind + "_id BIGINT,display_name VARCHAR(64),override_description CLOB,thumbnail_url VARCHAR(512))");
+        }
+        db.execute("CREATE TABLE assets(id BIGINT,project_id BIGINT,owner_type VARCHAR(16),owner_id BIGINT)");
+        db.execute("CREATE TABLE asset_versions(id BIGINT,asset_id BIGINT,url VARCHAR(512),status VARCHAR(16),version_no INT)");
+        db.update("INSERT INTO project_characters VALUES(21,1,NULL,'汉钟离','袒胸露腹手摇大芭蕉扇','/uploads/char1.png')");
+        db.update("INSERT INTO project_props VALUES(31,1,NULL,'芭蕉扇','翠绿宽大法宝芭蕉扇','/uploads/prop1.png')");
+        db.update("INSERT INTO project_scenes VALUES(41,1,NULL,'蓬莱海岸','礁石林立波涛翻涌的东海海岸','/uploads/scene1.png')");
+        db.update("INSERT INTO shot_bindings VALUES(1,10,'PSCENE',41),(2,10,'PCHAR',21),(3,10,'PPROP',31)");
+        db.execute("CREATE TABLE asset_refs(project_id BIGINT,ref_type VARCHAR(32),ref_owner_id BIGINT,asset_version_id BIGINT)");
+
+        var imgSnap = media.forTarget(1L, 10L, "SHOT_IMAGE", Map.of("model", "agnes-image-2.5-flash", "aspectRatio", "16:9"), "自定义篡改", null);
+        assertThat(imgSnap.prompt())
+                .contains("八仙齐聚蓬莱海岸礁石")
+                .contains("汉钟离", "袒胸露腹手摇大芭蕉扇")
+                .contains("芭蕉扇", "翠绿宽大法宝芭蕉扇")
+                .contains("蓬莱海岸", "礁石林立波涛翻涌的东海海岸")
+                .contains(MediaPromptSnapshots.NO_TEXT_INSTRUCTION)
+                .doesNotContain("旁白：蓬莱海岸八仙相聚")
+                .doesNotContain("字幕：蓬莱海岸八仙相聚")
+                .doesNotContain("音效：海浪拍击礁石声")
+                .doesNotContain("自定义篡改");
+
+        var vidSnap = media.forTarget(1L, 10L, "SHOT_VIDEO", Map.of("model", "agnes-video-2.5-flash", "aspectRatio", "16:9", "duration", 5), null, null);
+        assertThat(vidSnap.prompt())
+                .contains("汉钟离", "芭蕉扇", "蓬莱海岸")
+                .contains(MediaPromptSnapshots.VIDEO_NO_SUBTITLE_INSTRUCTION)
+                .contains("不要添加字幕或屏幕文字")
+                .doesNotContain("旁白：蓬莱海岸八仙相聚")
+                .doesNotContain("字幕：蓬莱海岸八仙相聚")
+                .doesNotContain("音效：海浪拍击礁石声");
+    }
 }

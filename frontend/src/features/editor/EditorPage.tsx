@@ -1,7 +1,7 @@
 import './editor.css'
 
 import { Button } from '@lobehub/ui'
-import { FileDown, FileText, Home, Images, Settings } from 'lucide-react'
+import { FileDown, FileText, Film, Home, Images, Settings } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
@@ -11,6 +11,7 @@ import type { ExportRequest } from '@/shared/types/api'
 
 import { AssetVersionModal } from './components/dialogs/AssetVersionModal'
 import { ModelConfigModal } from './components/dialogs/ModelConfigModal'
+import { PreviewPlayerModal } from './components/dialogs/PreviewPlayerModal'
 import {
   buildScriptContent,
   collectReadyAssets,
@@ -28,9 +29,15 @@ import type {
 import { StoryboardTable } from './components/storyboard/StoryboardTable'
 import { useEditorKeyboardShortcuts } from './editor-page-keyboard'
 import { initializeEditorPage } from './editor-page-logic'
+import {
+  GUIDED_BACKUP_FALLBACK_NOTICE,
+  GUIDED_IMAGE_TIMEOUT_MS,
+  GUIDED_VIDEO_TIMEOUT_MS,
+} from './guided-backup'
 import { usePanelManagerStore } from './panel-manager-store'
 import { useProjectStore } from './project-store'
 import { useEditorStore } from './store'
+import { useGuidedBackup, usePendingTimeout } from './useGuidedBackup'
 
 export function EditorPage() {
   const { id } = useParams<{ id: string }>()
@@ -60,10 +67,27 @@ export function EditorPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [versionRequest, setVersionRequest] = useState<AssetVersionDialogRequest | null>(null)
   const [modelConfigOpen, setModelConfigOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportJobId, setExportJobId] = useState<number | null>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [backupDismissedSignature, setBackupDismissedSignature] = useState<string | null>(null)
   const exportMenuRef = useRef<HTMLDivElement>(null)
+  const backup = useGuidedBackup(projectId)
+  const hasImageGenerating = shots.some((shot) => shot.shotImage.status === 'GENERATING')
+  const hasVideoGenerating = shots.some((shot) => shot.video.status === 'GENERATING')
+  const failedSignature = shots
+    .flatMap((shot) => [
+      shot.shotImage.status === 'FAILED' ? `img:${shot.id}:${shot.shotImage.errorMessage || ''}` : '',
+      shot.video.status === 'FAILED' ? `vid:${shot.id}:${shot.video.errorMessage || ''}` : '',
+    ])
+    .filter(Boolean)
+    .join('|')
+  const hasMediaFailed = failedSignature.length > 0 && failedSignature !== backupDismissedSignature
+  const imageTimedOut = usePendingTimeout(hasImageGenerating, GUIDED_IMAGE_TIMEOUT_MS)
+  const videoTimedOut = usePendingTimeout(hasVideoGenerating, GUIDED_VIDEO_TIMEOUT_MS)
+  const showBoardBackupAlert =
+    backup.available && (imageTimedOut || videoTimedOut || hasMediaFailed)
 
   const assetDialogs = useMemo(
     () => ({
@@ -82,6 +106,7 @@ export function EditorPage() {
     setExportOpen(false)
     setExportJobId(null)
     setModelConfigOpen(false)
+    setPreviewOpen(false)
   }), [resetEditor])
 
   useEffect(() => {
@@ -128,8 +153,17 @@ export function EditorPage() {
         setExportMenuOpen(false)
       }
     }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setExportMenuOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [exportMenuOpen])
 
   const handleUpdateProjectName = async (name: string) => {
@@ -181,8 +215,8 @@ export function EditorPage() {
 
   if (pageStatus === 'loading') {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_top,#eff6ff,white_48%)] text-sm text-slate-500">
-        <span className="size-7 animate-spin rounded-full border-2 border-sky-100 border-t-sky-500" />
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-[#14171c] text-sm text-[#aeb9c7]">
+        <span className="size-7 animate-spin rounded-full border-2 border-[#363f4b] border-t-[#59ded2]" />
         <span>正在加载项目、分镜与资产…</span>
       </div>
     )
@@ -190,7 +224,7 @@ export function EditorPage() {
 
   if (pageStatus === 'error') {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-white text-slate-700">
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-[#14171c] text-[#e8edf3]">
         <p className="text-base">{errorMessage ?? '项目加载失败'}</p>
         <Link to="/home">
           <Button icon={Home}>返回首页</Button>
@@ -201,7 +235,7 @@ export function EditorPage() {
 
   return (
     <div className="editor-workspace flex h-screen w-full flex-col overflow-hidden">
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
+      <header className="relative z-40 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <Link
             className="shrink-0 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
@@ -214,6 +248,15 @@ export function EditorPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            className="h-8"
+            disabled={shots.length === 0}
+            icon={Film}
+            size="small"
+            onClick={() => setPreviewOpen(true)}
+          >
+            预览成片
+          </Button>
           <Button
             className="h-8"
             icon={Settings}
@@ -233,6 +276,9 @@ export function EditorPage() {
               导出项目
             </Button>
             <Button
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              aria-label="更多导出选项"
               className="h-8 rounded-l-none border-l-0"
               size="small"
               onClick={() => setExportMenuOpen((prev) => !prev)}
@@ -240,9 +286,14 @@ export function EditorPage() {
               ⋮
             </Button>
             {exportMenuOpen ? (
-              <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+              <div
+                className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                role="menu"
+              >
                 <button
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  role="menuitem"
+                  type="button"
                   onClick={handleExportAssets}
                 >
                   <Images className="size-4" />
@@ -250,6 +301,8 @@ export function EditorPage() {
                 </button>
                 <button
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  role="menuitem"
+                  type="button"
                   onClick={handleExportScripts}
                 >
                   <FileText className="size-4" />
@@ -262,8 +315,34 @@ export function EditorPage() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <main className="editor-board min-w-0 flex-1">
-          <StoryboardTable assetDialogs={assetDialogs} />
+        <main className="editor-board flex min-w-0 flex-1 flex-col">
+          {showBoardBackupAlert ? (
+            <div
+              className="guided-backup-alert mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+              data-testid="editor-board-backup-alert"
+              role="alert"
+            >
+              <span>{GUIDED_BACKUP_FALLBACK_NOTICE}</span>
+              <Button
+                disabled={backup.applying}
+                loading={backup.applying}
+                size="small"
+                type="primary"
+                onClick={() => {
+                  void backup.applyBackup('ALL').then((res) => {
+                    if (res) {
+                      setBackupDismissedSignature(failedSignature || '__applied__')
+                    }
+                  })
+                }}
+              >
+                使用本地备选方案
+              </Button>
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <StoryboardTable assetDialogs={assetDialogs} />
+          </div>
         </main>
         <aside aria-label="右侧创作面板" className="editor-side-panel min-w-0 overflow-auto border-l">
           <RightPanelManager />
@@ -275,6 +354,14 @@ export function EditorPage() {
       ) : null}
       {modelConfigOpen ? (
         <ModelConfigModal open onClose={() => setModelConfigOpen(false)} />
+      ) : null}
+      {previewOpen ? (
+        <PreviewPlayerModal
+          open
+          projectName={currentProject?.name}
+          shots={shots}
+          onClose={() => setPreviewOpen(false)}
+        />
       ) : null}
       {exportOpen ? (
         <ExportModal

@@ -22,14 +22,30 @@ import { modelApi } from '@/features/editor/model-api'
 import { useUserStore } from '@/shared/store/user'
 import type { ModelVO } from '@/shared/types/api'
 
+import { STORY_TOPICS } from '@/features/creation/topics'
+
+import { toolboxApi, type GuideCatalog } from './api'
 import { ChatComposer } from './components/ChatComposer'
 import { ConversationMessage } from './components/ChatMessage'
 import { getComposerError } from './composer-validation'
 import { applyToolboxTitle } from './page-title'
 import { chatStore, isActiveTask } from './store'
+import { GuideBoard } from './GuideBoard'
+import { BLANK_BRIEF, topicConversationPrompt } from './topic-prompts'
 
 export function ToolboxPage() {
   useEffect(() => applyToolboxTitle(document), [])
+  useEffect(() => {
+    let mounted = true
+    void toolboxApi.guide().then((value) => {
+      if (mounted) setGuide(value)
+    }).catch(() => {
+      if (mounted) setGuide({ enabled: true, topics: [] })
+    })
+    return () => {
+      mounted = false
+    }
+  }, [])
   const account = useUserStore((value) =>
     value.token && value.userId !== null ? String(value.userId) : null,
   )
@@ -49,9 +65,20 @@ export function ToolboxPage() {
   const [modelError, setModelError] = useState('')
   const [creating, setCreating] = useState(false)
   const [modelReload, setModelReload] = useState(0)
+  const [guide, setGuide] = useState<GuideCatalog | null>(null)
+  const [pickedTopicId, setPickedTopicId] = useState<string | null>(null)
+  const guided = !guide || guide.enabled
+  const activeTopic = guide?.topics.find((item) => item.id === (state.workspace?.topicId || pickedTopicId)) ?? null
   const scrollRef = useRef<HTMLDivElement>(null)
+  const pendingProjectNavRef = useRef(false)
   const hasMessages = state.messages.length > 0
   const activeTasks = state.messages.some(isActiveTask)
+  useEffect(() => {
+    if (pendingProjectNavRef.current && state.workspace?.projectId) {
+      pendingProjectNavRef.current = false
+      navigate(`/editor/${state.workspace.projectId}`)
+    }
+  }, [navigate, state.workspace?.projectId])
   useEffect(() => {
     chatStore.getState().bindAccount(account)
     setContent('')
@@ -116,31 +143,50 @@ export function ToolboxPage() {
     setContent('')
     setHistoryOpen(false)
   }
-  const send = async () => {
+  const guideStepNeedsTextModel = (token: string) =>
+    token.startsWith('guide:direction:') || token === 'guide:script' || token.startsWith('guide:partial:')
+  const send = async (draft = content) => {
+    if (draft !== content) setContent(draft)
+    const trimmed = draft.trim()
+    if (trimmed === 'guide:project' && state.workspace?.projectId) {
+      navigate(`/editor/${state.workspace.projectId}`)
+      return
+    }
+    const isGuideDraft = guided && trimmed.startsWith('guide:')
+    const needsTextModel = !isGuideDraft || guideStepNeedsTextModel(trimmed)
+    const hasValidModel = Boolean(model) && !modelError && availableModels.some((item) => item.code === model)
     if (
       creating ||
       state.sending ||
       state.pending ||
       activeTasks ||
-      !content.trim() ||
-      !model ||
+      !trimmed ||
       account === null ||
       state.account !== account ||
-      !!modelError ||
-      !!getComposerError(content) ||
-      !availableModels.some((item) => item.code === model)
+      !!getComposerError(draft) ||
+      (needsTextModel && !hasValidModel)
     )
       return
-    const sentContent = content
+    if (trimmed === 'guide:project') {
+      pendingProjectNavRef.current = true
+    }
     setCreating(true)
     try {
-      const id = await chatStore.getState().ensureSession(content)
+      const chosen = guide?.topics.find((item) => draft === `guide:topic:${item.id}`)
+      if (chosen) setPickedTopicId(chosen.id)
+      const id = await chatStore.getState().ensureSession(chosen?.title || (draft.startsWith('guide:') ? '指引创作' : draft))
       if (chatStore.getState().account !== account) return
       setParams({ session: String(id) }, { replace: sessionId === null })
-      const accepted = await chatStore.getState().send(content, model)
+      const accepted = await chatStore.getState().send(draft, hasValidModel ? model : '')
       if (accepted && chatStore.getState().activeId === id)
-        setContent((previous) => (previous === sentContent ? '' : previous))
+        setContent((previous) => (previous === draft ? '' : previous))
+      const createdProjectId = chatStore.getState().workspace?.projectId
+      if (trimmed === 'guide:project' && createdProjectId) {
+        pendingProjectNavRef.current = false
+        navigate(`/editor/${createdProjectId}`)
+      }
     } catch (error) {
+      if (trimmed === 'guide:project') pendingProjectNavRef.current = false
       if (chatStore.getState().account === account)
         chatStore.setState({
           error: error instanceof Error ? error.message : '创建会话失败，请重试',
@@ -149,6 +195,75 @@ export function ToolboxPage() {
       if (chatStore.getState().account === account) setCreating(false)
     }
   }
+  const downloadStoryboard = async () => {
+    if (state.activeId === null) return
+    try {
+      const blob = await toolboxApi.exportStoryboard(state.activeId)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `storyboard-${state.activeId}.xlsx`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      chatStore.setState({ error: error instanceof Error ? error.message : '分镜表导出失败' })
+    }
+  }
+  const modelSelect = (
+    <label className="toolbox-model-select toolbox-guide-model-select">
+      <select aria-label="选择文字模型" disabled={availableModels.length === 0} value={model} onChange={(event) => setModel(event.target.value)}>
+        {availableModels.length === 0 && <option value="">暂无可用文字模型</option>}
+        {availableModels.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+      </select>
+      <ChevronDown aria-hidden size={15} />
+    </label>
+  )
+  const guideActions = (
+    <div className="toolbox-stage-actions">
+      <p>{state.workspace?.hint || '点选已准备的标题。演示不能自由输入、上传附件，或自行要求生成画面和视频。'}</p>
+      <div>
+        {(state.workspace?.options ?? []).map((option) => (
+          <button
+            disabled={creating || state.sending || activeTasks || (guideStepNeedsTextModel(option.token) && !model)}
+            key={option.token}
+            type="button"
+            onClick={() => void send(option.token)}
+          >
+            {option.label}
+          </button>
+        ))}
+        {state.workspace?.projectId ? <Link to={`/editor/${state.workspace.projectId}`}>打开分镜编辑器</Link> : null}
+        {modelSelect}
+      </div>
+    </div>
+  )
+  const stageActions = !guided && state.workspace && state.workspace.phase !== 'IDLE' ? (
+    <div className="toolbox-stage-actions">
+      <p>{state.workspace.hint}</p>
+      <div>
+        {state.workspace.phase === 'AWAIT_DIRECTION' && ['确认方向 1', '确认方向 2', '确认方向 3'].map((label) => (
+          <button key={label} type="button" onClick={() => setContent(label)}>{label}</button>
+        ))}
+        {state.workspace.phase === 'AWAIT_SCRIPT' && (
+          <button type="button" onClick={() => setContent('确认剧本')}>确认剧本</button>
+        )}
+        {state.workspace.phase === 'AWAIT_BOARD' && (
+          <>
+            <button type="button" onClick={() => setContent('确认分镜')}>确认分镜</button>
+            <button type="button" onClick={() => setContent('锁定镜头 1')}>锁定镜头 1</button>
+            <button type="button" onClick={() => setContent('重生成镜头 1：')}>重生成镜头</button>
+          </>
+        )}
+        {state.workspace.phase === 'READY' && (
+          <>
+            <button type="button" onClick={() => void downloadStoryboard()}>下载六 Sheet 分镜表</button>
+            <button type="button" onClick={() => setContent('建立项目')}>建立项目</button>
+            {state.workspace.projectId ? <Link to={`/editor/${state.workspace.projectId}`}>打开分镜编辑器</Link> : null}
+          </>
+        )}
+      </div>
+    </div>
+  ) : null
   const composer = (
     <ChatComposer
       busy={creating || state.sending}
@@ -293,6 +408,20 @@ export function ToolboxPage() {
             <LoaderCircle className="toolbox-spinner" size={21} />
             正在加载对话…
           </div>
+        ) : guided && (activeTopic || hasMessages) ? (
+          <GuideBoard
+            assets={state.workspace?.assets ?? []}
+            busy={creating || state.sending || activeTasks}
+            hasTextModel={Boolean(model) && !modelError && availableModels.some((item) => item.code === model)}
+            messages={state.messages}
+            modelSelect={modelSelect}
+            options={state.workspace?.options ?? []}
+            phase={state.workspace?.phase}
+            projectId={state.workspace?.projectId}
+            topic={activeTopic}
+            onCancel={(id) => void state.cancel(id)}
+            onChoose={(token) => void send(token)}
+          />
         ) : hasMessages ? (
           <>
             <div className="toolbox-scroll" ref={scrollRef}>
@@ -307,8 +436,9 @@ export function ToolboxPage() {
               </div>
             </div>
             <footer className="toolbox-footer">
-              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。</p>
-              {composer}
+              <p className="toolbox-disclaimer">AI 生成内容可能有误，请核实重要信息。画面和短视频只跟随已选标题的引导步骤。</p>
+              {guided ? guideActions : stageActions}
+              {guided ? null : composer}
               <p className="toolbox-competition-note">
                 本版本仅供参赛展示与评审使用，非正式商业版本
               </p>
@@ -317,21 +447,38 @@ export function ToolboxPage() {
         ) : (
           <section className="toolbox-empty">
             <div className="toolbox-empty-content">
-              <h1>今天想聊点什么？</h1>
-              {composer}
+              <h1>{guided ? '点选一个已准备的标题' : '今天想聊点什么？'}</h1>
+              <p className="toolbox-empty-lead">
+                {guided
+                  ? '决赛演示按标题往下走：方向、剧本、分镜、锁定或重生成、导出、建项目，以及这个标题的画面和短视频。不能自由输入或上传附件。'
+                  : '一条消息即可写旁白、整理方向或提出画面。受众、渠道和目标可以留空。'}
+              </p>
+              {guided ? modelSelect : composer}
               <div className="toolbox-suggestions">
-                <button onClick={() => setContent('帮我把一个创意整理成完整的故事大纲')}>
-                  <BookOpen size={18} />
-                  把一个灵感，变成故事大纲
-                </button>
-                <button onClick={() => setContent('和我一起构思一个有记忆点的角色')}>
-                  <MessageSquare size={18} />
-                  一起构思一个有记忆点的角色
-                </button>
-                <button onClick={() => setContent('帮我润色文案，让表达更清晰生动')}>
-                  <Sparkles size={18} />
-                  让文字更清晰，让创意更生动
-                </button>
+                <p>{guided ? '已准备的标题' : '烟台题材'}</p>
+                {(guided ? guide?.topics ?? [] : STORY_TOPICS.map((topic) => ({ id: topic.id, title: topic.title, summary: topic.summary, kind: topic.kind }))).map((topic) => (
+                  <button
+                    disabled={guided && (creating || state.sending)}
+                    key={topic.id}
+                    type="button"
+                    onClick={() => void send(guided ? `guide:topic:${topic.id}` : topicConversationPrompt(topic as (typeof STORY_TOPICS)[number]))}
+                  >
+                    <BookOpen size={18} />
+                    <span><strong>{topic.title}</strong>{topic.summary}</span>
+                  </button>
+                ))}
+                {!guided && (
+                  <>
+                    <button type="button" onClick={() => setContent(BLANK_BRIEF)}>
+                      <Sparkles size={18} />
+                      <span><strong>选填简报</strong>受众、渠道和目标可以留空</span>
+                    </button>
+                    <button type="button" onClick={() => setContent('帮我写一段旁白')}>
+                      <MessageSquare size={18} />
+                      <span><strong>写一段旁白</strong>只生成文字，不会出图</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
             <p className="toolbox-empty-brand">

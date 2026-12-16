@@ -22,10 +22,14 @@ public class OfficialModelCatalog {
         List<OfficialModelCatalogClient.Model> models=client.fetch();
         String revision=java.util.UUID.randomUUID().toString();
         transaction.executeWithoutResult(status->{
-            // Mark membership for removal; no historical seeded rows survive discovery.
-            jdbc.update("UPDATE ai_models SET upstream_present=0");
+            // Mark non-verified-media membership for removal; verified media models are managed locally.
+            jdbc.update("""
+                    UPDATE ai_models SET upstream_present=0
+                    WHERE code NOT IN ('agnes-image-2.5-flash','cogview-3-flash','agnes-video-2.5-flash','cogvideox-flash')
+                    """);
             int order=0;
             for(var model:models) {
+                if (VerifiedMediaModels.isVerifiedCode(model.code())) continue;
                 var existing=jdbc.queryForList("SELECT id,provider FROM ai_models WHERE code=?",model.code());
                 int enabled="LANGUAGE".equals(model.type())?1:0;
                 String description="LANGUAGE".equals(model.type())?"官方上游目录同步":"上游返回；当前应用尚未接入此能力";
@@ -38,7 +42,11 @@ public class OfficialModelCatalog {
                         model.name(),model.type(),model.provider(),enabled,sameProvider,order++,description,model.sourceUrl(),model.metadata(),revision,model.code());
                 }
             }
-            jdbc.update("DELETE FROM ai_models WHERE upstream_present=0");
+            jdbc.update("""
+                    DELETE FROM ai_models
+                    WHERE upstream_present=0
+                      AND code NOT IN ('agnes-image-2.5-flash','cogview-3-flash','agnes-video-2.5-flash','cogvideox-flash')
+                    """);
         });
         lastSuccess=System.nanoTime();
     }

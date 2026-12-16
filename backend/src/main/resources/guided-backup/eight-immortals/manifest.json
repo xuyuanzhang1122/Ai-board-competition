@@ -1,0 +1,167 @@
+{
+ "topicId": "eight-immortals",
+ "title": "八仙过海",
+ "label": "预生成/历史结果",
+ "assets": [
+  {
+   "type": "CHARACTER",
+   "order": 1,
+   "name": "铁拐李",
+   "file": "character-01.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 2,
+   "name": "汉钟离",
+   "file": "character-02.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 3,
+   "name": "张果老",
+   "file": "character-03.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 4,
+   "name": "吕洞宾",
+   "file": "character-04.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 5,
+   "name": "何仙姑",
+   "file": "character-05.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 6,
+   "name": "蓝采和",
+   "file": "character-06.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 7,
+   "name": "韩湘子",
+   "file": "character-07.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "CHARACTER",
+   "order": 8,
+   "name": "曹国舅",
+   "file": "character-08.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 1,
+   "name": "铁拐",
+   "file": "prop-01.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 2,
+   "name": "芭蕉扇",
+   "file": "prop-02.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 3,
+   "name": "毛驴",
+   "file": "prop-03.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 4,
+   "name": "宝剑",
+   "file": "prop-04.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 5,
+   "name": "莲花",
+   "file": "prop-05.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 6,
+   "name": "花篮",
+   "file": "prop-06.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 7,
+   "name": "横笛",
+   "file": "prop-07.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "PROP",
+   "order": 8,
+   "name": "玉板",
+   "file": "prop-08.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "SCENE",
+   "order": 1,
+   "name": "蓬莱海岸",
+   "file": "scene-01.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "SCENE",
+   "order": 2,
+   "name": "海上波涛",
+   "file": "scene-02.jpg",
+   "contentType": "image/jpeg"
+  },
+  {
+   "type": "SCENE",
+   "order": 3,
+   "name": "蓬莱云海",
+   "file": "scene-03.jpg",
+   "contentType": "image/jpeg"
+  }
+ ],
+ "shots": [
+  {
+   "order": 1,
+   "imageFile": "shot-01.jpg",
+   "imageContentType": "image/jpeg",
+   "videoFile": "shot-01.mp4",
+   "videoContentType": "video/mp4"
+  },
+  {
+   "order": 2,
+   "imageFile": "shot-02.jpg",
+   "imageContentType": "image/jpeg",
+   "videoFile": null
+  },
+  {
+   "order": 3,
+   "imageFile": "shot-03.jpg",
+   "imageContentType": "image/jpeg",
+   "videoFile": null
+  },
+  {
+   "order": 4,
+   "imageFile": "shot-04.jpg",
+   "imageContentType": "image/jpeg",
+   "videoFile": null
+  }
+ ]
+}

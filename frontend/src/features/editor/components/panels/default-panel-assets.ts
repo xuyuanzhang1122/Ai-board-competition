@@ -36,7 +36,7 @@ export type {
   PropPanelAsset,
   ScenePanelAsset,
 } from './default-panel-data'
-export { createAssetEditPanelData } from './default-panel-data'
+export { createAssetEditPanelData, isPresetReferenceAsset } from './default-panel-data'
 
 const EMPTY_CATEGORIES: DefaultPanelCategories = {
   characters: [],

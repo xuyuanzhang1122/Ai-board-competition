@@ -70,6 +70,20 @@ export const EMPTY_GENERATING_ASSET_IDS: DefaultPanelGeneratingAssetIds = {
   scenes: new Set(),
 }
 
+export const isPresetReferenceAsset = (asset: {
+  description?: string | null
+  imageUrl?: string | null
+  name?: string | null
+}): boolean => {
+  if (!asset.imageUrl) return false
+  return (
+    Boolean(asset.name?.includes('预生成/历史结果')) ||
+    Boolean(asset.description?.includes('预生成/历史结果')) ||
+    asset.imageUrl.includes('/guide-preset/') ||
+    asset.imageUrl.includes('preset-')
+  )
+}
+
 export const toDefaultPanelAssetGroups = (
   characters: readonly ProjectCharacterVO[],
   scenes: readonly ProjectSceneVO[],

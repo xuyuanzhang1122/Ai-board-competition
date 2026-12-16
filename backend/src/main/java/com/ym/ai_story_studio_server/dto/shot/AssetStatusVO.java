@@ -19,5 +19,28 @@ public record AssetStatusVO(
     Long currentVersionId,
     String currentUrl,
     String status,
-    Integer totalVersions
-) {}
+    Integer totalVersions,
+    String errorMessage,
+    String sourceLabel
+) {
+    public AssetStatusVO(
+        Long assetId,
+        Long currentVersionId,
+        String currentUrl,
+        String status,
+        Integer totalVersions
+    ) {
+        this(assetId, currentVersionId, currentUrl, status, totalVersions, null, null);
+    }
+
+    public AssetStatusVO(
+        Long assetId,
+        Long currentVersionId,
+        String currentUrl,
+        String status,
+        Integer totalVersions,
+        String errorMessage
+    ) {
+        this(assetId, currentVersionId, currentUrl, status, totalVersions, errorMessage, null);
+    }
+}

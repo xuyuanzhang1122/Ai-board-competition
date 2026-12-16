@@ -109,7 +109,8 @@ public class ProjectServiceImpl implements ProjectService {
                     project.getStatus(),
                     shotCount.intValue(),
                     project.getCreatedAt(),
-                    project.getUpdatedAt()
+                    project.getUpdatedAt(),
+                    Integer.valueOf(1).equals(project.getGuided())
             );
         });
     }
@@ -157,7 +158,8 @@ public class ProjectServiceImpl implements ProjectService {
                 project.getStatus(),
                 shotCount.intValue(),
                 project.getCreatedAt(),
-                project.getUpdatedAt()
+                project.getUpdatedAt(),
+                Integer.valueOf(1).equals(project.getGuided())
         );
     }
 
@@ -206,7 +208,8 @@ public class ProjectServiceImpl implements ProjectService {
                 project.getStatus(),
                 0,
                 project.getCreatedAt(),
-                project.getUpdatedAt()
+                project.getUpdatedAt(),
+                Integer.valueOf(1).equals(project.getGuided())
         );
     }
 

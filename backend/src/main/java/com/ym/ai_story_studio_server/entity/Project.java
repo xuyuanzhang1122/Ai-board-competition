@@ -64,6 +64,11 @@ public class Project {
     private String modelConfigJson;
 
     /**
+     * 是否由引导模式创建（1=引导演示项目，禁止自由输入提示词生成媒体）
+     */
+    private Integer guided;
+
+    /**
      * 创建时间
      */
     @TableField(fill = FieldFill.INSERT)

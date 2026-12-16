@@ -4,24 +4,24 @@ export type AssetClickIntent = 'generate' | 'none' | 'versions'
 
 export const ASSET_STATUS_PRESENTATION = {
   FAILED: {
-    borderClass: 'border-red-300',
+    borderClass: 'border-rose-400/70',
     label: '生成失败',
-    textClass: 'text-red-600',
+    textClass: 'text-rose-400',
   },
   GENERATING: {
-    borderClass: 'border-blue-200',
+    borderClass: 'border-sky-400/70',
     label: '生成中',
-    textClass: 'text-blue-600',
+    textClass: 'text-sky-400',
   },
   NONE: {
-    borderClass: 'border-slate-200',
+    borderClass: 'border-slate-600',
     label: '待生成',
-    textClass: 'text-slate-500',
+    textClass: 'text-slate-400',
   },
   READY: {
-    borderClass: 'border-emerald-300',
+    borderClass: 'border-emerald-400/60',
     label: '已完成',
-    textClass: 'text-emerald-700',
+    textClass: 'text-emerald-400',
   },
 } satisfies Record<AssetStatusVO['status'], Record<string, string>>
 

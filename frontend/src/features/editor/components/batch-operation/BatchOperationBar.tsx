@@ -1,4 +1,5 @@
 import { Button, InputNumber, Modal, Select } from '@lobehub/ui'
+import { useState } from 'react'
 import {
   CheckSquare,
   Images,
@@ -11,8 +12,8 @@ import { getModelAspectRatios } from '@/features/toolbox/constants/toolbox-model
 
 import { useModelConfigStore } from '../../model-config-store'
 import { useEditorStore } from '../../store'
-import { selectedShotIdsInOrder } from '../storyboard/asset-binding-utils'
-import type { BatchAspectRatio } from './batch-operation-state'
+import type { BatchAspectRatio, BatchScopeShot } from './batch-operation-state'
+import { splitBusyTargets, summarizeBatchScope } from './batch-operation-state'
 import { useBatchOperation } from './useBatchOperation'
 
 export function BatchOperationBar() {
@@ -28,6 +29,8 @@ export function BatchOperationBar() {
   const shotImageModel = useModelConfigStore((state) => state.shotImageModel)
   const videoModel = useModelConfigStore((state) => state.videoModel)
 
+  const [frozenShots, setFrozenShots] = useState<BatchScopeShot[]>([])
+  const [conflictNote, setConflictNote] = useState<string | null>(null)
   const batch = useBatchOperation({
     batchGenerateShots,
     batchGenerateVideos,
@@ -45,11 +48,30 @@ export function BatchOperationBar() {
     invertSelection()
   }
 
+  const closeBatch = () => {
+    setConflictNote(null)
+    batch.close()
+  }
+
   const openBatch = (type: 'image' | 'video') => {
     const model = type === 'image' ? shotImageModel : videoModel
     const ratios = getModelAspectRatios(type === 'image' ? 'IMAGE' : 'VIDEO', model)
+    setConflictNote(null)
+    setFrozenShots(shots
+      .filter((shot) => selectedShotIds.has(shot.id))
+      .map((shot) => ({
+        id: shot.id,
+        imageStatus: shot.shotImage.status,
+        shotNo: shot.shotNo,
+        videoStatus: shot.video.status,
+      })))
     batch.open(type, (ratios.includes('16:9') ? '16:9' : ratios[0]) as BatchAspectRatio)
   }
+  const scope = summarizeBatchScope(
+    frozenShots,
+    batch.state,
+    batch.state.type === 'image' ? shotImageModel : videoModel,
+  )
 
   const confirmButtonText = batch.state.submitting
     ? `生成中… ${batch.state.seconds}s`
@@ -77,7 +99,7 @@ export function BatchOperationBar() {
 
   return (
     <>
-      <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-2xl">
+      <div className="absolute bottom-4 left-1/2 z-40 max-w-[calc(100%-24px)] -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-2xl">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
             <CheckSquare className="size-4" />
@@ -127,33 +149,65 @@ export function BatchOperationBar() {
           width={520}
           footer={
             <div className="flex justify-end gap-2">
-              <Button onClick={batch.close}>
+              <Button onClick={closeBatch}>
                 {cancelButtonText}
               </Button>
               <Button
-                disabled={batch.state.submitting}
+                disabled={batch.state.submitting || scope.pendingCount === 0}
                 loading={batch.state.submitting}
                 type="primary"
-                onClick={() =>
-                  void batch.submit(selectedShotIdsInOrder(shots, selectedShotIds))
-                }
+                onClick={() => {
+                  const live = shots
+                    .filter((shot) => scope.frozenIds.includes(shot.id))
+                    .map((shot) => ({
+                      id: shot.id,
+                      imageStatus: shot.shotImage.status,
+                      shotNo: shot.shotNo,
+                      videoStatus: shot.video.status,
+                    }))
+                  const { busy, idle } = splitBusyTargets(live, batch.state.type, scope.frozenIds)
+                  if (busy.length > 0) {
+                    const numbers = live.filter((shot) => busy.includes(shot.id)).map((shot) => shot.shotNo)
+                    setConflictNote(`镜号 ${numbers.join('、')} 正在生成，本次不重复提交。`)
+                  } else {
+                    setConflictNote(null)
+                  }
+                  if (idle.length === 0) return
+                  void batch.submit(idle)
+                }}
               >
                 {confirmButtonText}
               </Button>
             </div>
           }
-          onCancel={batch.close}
+          onCancel={closeBatch}
         >
           <div className="space-y-5 py-1">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700">
+              <p>勾选范围：镜号 {scope.scopeLabel}</p>
+              <p>去重后镜头：{scope.uniqueCount} 条。打开确认框时已冻结，之后改勾选不会改变这次提交。</p>
+              <p>本次预计生成：{scope.pendingCount} 条。缺失生成会跳过已完成和生成中的镜头。</p>
+              <p>模型：{scope.modelLabel}</p>
+              <p>参数：{scope.parameterLabel}</p>
+              <p>预算：{scope.budgetLabel}</p>
+              {scope.pendingCount === 0 ? (
+                <p>当前模式下没有待生成镜头，可切换为“全部生成”或调整勾选。</p>
+              ) : null}
+              {conflictNote ? <p>{conflictNote}</p> : null}
+            </div>
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">画面比例</label>
               <Select
                 className="w-full"
                 disabled={batch.state.submitting}
-                options={getModelAspectRatios(
-                  batch.state.type === 'image' ? 'IMAGE' : 'VIDEO',
-                  batch.state.type === 'image' ? shotImageModel : videoModel,
-                ).map((ratio) => ({ label: ratio, value: ratio }))}
+                options={(() => {
+                  const listed = getModelAspectRatios(
+                    batch.state.type === 'image' ? 'IMAGE' : 'VIDEO',
+                    batch.state.type === 'image' ? shotImageModel : videoModel,
+                  )
+                  const ratios = listed.length > 0 ? listed : [batch.state.aspectRatio]
+                  return ratios.map((ratio) => ({ label: ratio, value: ratio }))
+                })()}
                 value={batch.state.aspectRatio}
                 onChange={(value) => batch.setAspectRatio(String(value) as BatchAspectRatio)}
               />
@@ -161,7 +215,7 @@ export function BatchOperationBar() {
 
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">生成模式</label>
-              <div className="flex gap-3">
+              <div className="batch-mode-choices">
                 {(['MISSING', 'ALL'] as const).map((mode) => (
                   <Button
                     block

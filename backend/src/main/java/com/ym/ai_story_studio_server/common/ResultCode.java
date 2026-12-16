@@ -94,6 +94,7 @@ public enum ResultCode {
     JOB_ALREADY_CANCELLED(40802, "任务已取消"),
     JOB_QUEUE_FULL(40803, "任务队列已满，请稍后再试"),
     JOB_GENERATION_FAILED(40804, "生成任务执行失败"),
+    JOB_TARGET_BUSY(40805, "目标已有进行中的生成"),
 
     // ==================== 钱包/支付相关 4009x ====================
     WALLET_NOT_FOUND(40900, "钱包不存在"),

@@ -10,10 +10,12 @@ export interface AssetTabProps<T extends DefaultPanelAsset> {
   createLabel: string
   emptyDescription: string
   fallbackIcon: LucideIcon
+  isGuided?: boolean
   libraryLabel: string
   onAssetClick: (asset: T) => void
   onCategoryChange: (categoryId: number | null) => void
   onCreate: () => void
+  onGenerateAsset?: (asset: T) => void
   onOpenLibrary: () => void
   onQueryChange: (query: string) => void
   query: string
@@ -27,10 +29,12 @@ export function AssetTab<T extends DefaultPanelAsset>({
   createLabel,
   emptyDescription,
   fallbackIcon,
+  isGuided = false,
   libraryLabel,
   onAssetClick,
   onCategoryChange,
   onCreate,
+  onGenerateAsset,
   onOpenLibrary,
   onQueryChange,
   query,
@@ -61,19 +65,23 @@ export function AssetTab<T extends DefaultPanelAsset>({
             }
           />
         </div>
-        <div className="mt-3 flex gap-2">
-          <Button block onClick={onCreate}>
-            {createLabel}
-          </Button>
-          <Button onClick={onOpenLibrary}>{libraryLabel}</Button>
-        </div>
+        {!isGuided ? (
+          <div className="mt-3 flex gap-2">
+            <Button block onClick={onCreate}>
+              {createLabel}
+            </Button>
+            <Button onClick={onOpenLibrary}>{libraryLabel}</Button>
+          </div>
+        ) : null}
       </div>
 
       <AssetGrid
         assets={assets}
         emptyDescription={emptyDescription}
         fallbackIcon={fallbackIcon}
+        isGuided={isGuided}
         onAssetClick={onAssetClick}
+        onGenerateAsset={onGenerateAsset}
       />
     </section>
   )

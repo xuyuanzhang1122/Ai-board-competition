@@ -28,8 +28,10 @@ export function MediaTaskCard({ message, onCancel, progress }: Props) {
     progress <= 100
       ? progress
       : null
-  const title =
-    message.status === 'PENDING'
+  const prepared = message.content?.includes('预生成/历史结果')
+  const title = prepared
+    ? '预生成/历史结果'
+    : message.status === 'PENDING'
       ? '任务已排队'
       : message.status === 'RUNNING'
         ? realProgress !== null && realProgress >= 95
@@ -69,7 +71,9 @@ export function MediaTaskCard({ message, onCancel, progress }: Props) {
           </div>
         </>
       ) : message.status === 'SUCCEEDED' ? (
-        message.resultUrl ? (
+        <>
+          {message.content ? <p className="toolbox-media-caption">{message.content}</p> : null}
+          {message.resultUrl ? (
           <>
             <div className="toolbox-media-result">
               {image ? (
@@ -94,7 +98,8 @@ export function MediaTaskCard({ message, onCancel, progress }: Props) {
             <CircleAlert size={18} />
             任务已完成，但服务端尚未提供结果地址。
           </p>
-        )
+          )}
+        </>
       ) : (
         <div
           className="toolbox-media-terminal"

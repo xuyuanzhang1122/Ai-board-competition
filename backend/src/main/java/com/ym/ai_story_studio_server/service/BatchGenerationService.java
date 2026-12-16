@@ -163,6 +163,7 @@ public class BatchGenerationService {
 
         // 2. 验证分镜ID列表
         validateShotIds(projectId, request.targetIds());
+        assertTargetsIdle(projectId, request.targetIds(), "BATCH_GEN_SHOT_IMG");
 
         // 确定性校验必须发生在建 Job、入队和上传参考图之前。
         String resolvedModel = request.model() != null
@@ -239,6 +240,7 @@ public class BatchGenerationService {
 
         // 2. 验证分镜ID列表
         validateShotIds(projectId, request.targetIds());
+        assertTargetsIdle(projectId, request.targetIds(), "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
 
         // 3. 场景画像资产为强制项：任一目标分镜缺失场景画像时禁止提交
         validateShotSceneAssets(projectId, request.targetIds());
@@ -301,7 +303,10 @@ public class BatchGenerationService {
      * @throws BusinessException 当项目不存在、无权限或角色ID无效时抛出
      */
     public BatchGenerateResponse generateCharactersBatch(Long projectId, BatchGenerateRequest request) {
-        imageProvider.validateImageConfiguration(request.model(), request.aspectRatio());
+        String resolvedModel = hasText(request.model()) ? request.model() : aiProperties.getImage().getDefaultModel();
+        String resolvedAspectRatio = imageProvider.validateImageConfiguration(
+                resolvedModel,
+                hasText(request.aspectRatio()) ? request.aspectRatio() : aiProperties.getImage().getDefaultAspectRatio());
         Long userId = UserContext.getUserId();
         log.info("批量生成角色画像 - userId: {}, projectId: {}, targetCount: {}, mode: {}",
                 userId, projectId, request.targetIds().size(), request.mode());
@@ -313,7 +318,7 @@ public class BatchGenerationService {
         validateProjectCharacterIds(projectId, request.targetIds());
 
         // 2. 创建Job任务
-        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "CHARACTER_IMAGE", request.model(), request.aspectRatio(), null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
+        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "CHARACTER_IMAGE", resolvedModel, resolvedAspectRatio, null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
         Job job = createBatchJob(userId, projectId, "BATCH_GEN_CHAR_IMG",
                 request.targetIds().size());
         createJobItems(job.getId(), "PCHAR", request.targetIds());
@@ -328,8 +333,8 @@ public class BatchGenerationService {
                 request.targetIds(),
                 request.mode(),
                 request.getCountPerItemOrDefault(),
-                request.aspectRatio(),
-                request.model()
+                resolvedAspectRatio,
+                resolvedModel
         );
 
         log.info("批量生成角色画像任务已提交 - jobId: {}", job.getId());
@@ -368,7 +373,10 @@ public class BatchGenerationService {
      * @throws BusinessException 当项目不存在、无权限或场景ID无效时抛出
      */
     public BatchGenerateResponse generateScenesBatch(Long projectId, BatchGenerateRequest request) {
-        imageProvider.validateImageConfiguration(request.model(), request.aspectRatio());
+        String resolvedModel = hasText(request.model()) ? request.model() : aiProperties.getImage().getDefaultModel();
+        String resolvedAspectRatio = imageProvider.validateImageConfiguration(
+                resolvedModel,
+                hasText(request.aspectRatio()) ? request.aspectRatio() : aiProperties.getImage().getDefaultAspectRatio());
         Long userId = UserContext.getUserId();
         log.info("批量生成场景画像 - userId: {}, projectId: {}, targetCount: {}, mode: {}",
                 userId, projectId, request.targetIds().size(), request.mode());
@@ -380,7 +388,7 @@ public class BatchGenerationService {
         validateProjectSceneIds(projectId, request.targetIds());
 
         // 2. 创建Job任务
-        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "SCENE_IMAGE", request.model(), request.aspectRatio(), null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
+        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "SCENE_IMAGE", resolvedModel, resolvedAspectRatio, null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
         Job job = createBatchJob(userId, projectId, "BATCH_GEN_SCENE_IMG",
                 request.targetIds().size());
         createJobItems(job.getId(), "PSCENE", request.targetIds());
@@ -395,8 +403,8 @@ public class BatchGenerationService {
                 request.targetIds(),
                 request.mode(),
                 request.getCountPerItemOrDefault(),
-                request.aspectRatio(),
-                request.model()
+                resolvedAspectRatio,
+                resolvedModel
         );
 
         log.info("批量生成场景画像任务已提交 - jobId: {}", job.getId());
@@ -405,23 +413,17 @@ public class BatchGenerationService {
         return BatchGenerateResponse.pending(job.getId(), request.targetIds().size());
     }
 
-    /**
-     * 单个角色生成
-     *
-     * <p>为单个角色生成图片资产
-     *
-     * @param projectId 项目ID
-     * @param characterId 角色ID
-     * @param aspectRatio 画幅比例(可选)
-     * @param model 模型名称(可选)
-     * @return 批量生成响应(包含jobId和状态)
-     * @throws BusinessException 当项目不存在、无权限或角色ID无效时抛出
-     */
     public BatchGenerateResponse generateSingleCharacter(Long projectId, Long characterId,
                                                           String aspectRatio, String model) {
+        return generateSingleCharacter(projectId, characterId, aspectRatio, model, null);
+    }
+
+    public BatchGenerateResponse generateSingleCharacter(Long projectId, Long characterId,
+                                                          String aspectRatio, String model, String customPrompt) {
         Long userId = UserContext.getUserId();
         log.info("单个角色生成 - userId: {}, projectId: {}, characterId: {}",
                 userId, projectId, characterId);
+        rejectGuidedCustomPrompt(userId, projectId, customPrompt);
 
         // 复用批量生成逻辑
         BatchGenerateRequest request = new BatchGenerateRequest(
@@ -435,23 +437,17 @@ public class BatchGenerationService {
         return generateCharactersBatch(projectId, request);
     }
 
-    /**
-     * 单个场景生成
-     *
-     * <p>为单个场景生成图片资产
-     *
-     * @param projectId 项目ID
-     * @param sceneId 场景ID
-     * @param aspectRatio 画幅比例(可选)
-     * @param model 模型名称(可选)
-     * @return 批量生成响应(包含jobId和状态)
-     * @throws BusinessException 当项目不存在、无权限或场景ID无效时抛出
-     */
     public BatchGenerateResponse generateSingleScene(Long projectId, Long sceneId,
                                                       String aspectRatio, String model) {
+        return generateSingleScene(projectId, sceneId, aspectRatio, model, null);
+    }
+
+    public BatchGenerateResponse generateSingleScene(Long projectId, Long sceneId,
+                                                      String aspectRatio, String model, String customPrompt) {
         Long userId = UserContext.getUserId();
         log.info("单个场景生成 - userId: {}, projectId: {}, sceneId: {}",
                 userId, projectId, sceneId);
+        rejectGuidedCustomPrompt(userId, projectId, customPrompt);
 
         // 复用批量生成逻辑
         BatchGenerateRequest request = new BatchGenerateRequest(
@@ -465,18 +461,11 @@ public class BatchGenerationService {
         return generateScenesBatch(projectId, request);
     }
 
-    /**
-     * 批量生成道具画像
-     *
-     * <p>为指定的道具列表批量生成图片资产,支持全部生成和仅缺失生成两种模式
-     *
-     * @param projectId 项目ID
-     * @param request 批量生成请求参数
-     * @return 批量生成响应(包含jobId和状态)
-     * @throws BusinessException 当项目不存在、无权限或道具ID无效时抛出
-     */
     public BatchGenerateResponse generatePropsBatch(Long projectId, BatchGenerateRequest request) {
-        imageProvider.validateImageConfiguration(request.model(), request.aspectRatio());
+        String resolvedModel = hasText(request.model()) ? request.model() : aiProperties.getImage().getDefaultModel();
+        String resolvedAspectRatio = imageProvider.validateImageConfiguration(
+                resolvedModel,
+                hasText(request.aspectRatio()) ? request.aspectRatio() : aiProperties.getImage().getDefaultAspectRatio());
         Long userId = UserContext.getUserId();
         log.info("批量生成道具画像 - userId: {}, projectId: {}, targetCount: {}, mode: {}",
                 userId, projectId, request.targetIds().size(), request.mode());
@@ -488,7 +477,7 @@ public class BatchGenerationService {
         validateProjectPropIds(projectId, request.targetIds());
 
         // 2. 创建Job任务
-        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "PROP_IMAGE", request.model(), request.aspectRatio(), null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
+        var promptSnapshots = prepareMedia(projectId, request.targetIds(), "PROP_IMAGE", resolvedModel, resolvedAspectRatio, null, null, null, null, request.getCountPerItemOrDefault(), request.mode());
         Job job = createBatchJob(userId, projectId, "BATCH_GEN_PROP_IMG",
                 request.targetIds().size());
         createJobItems(job.getId(), "PPROP", request.targetIds());
@@ -503,8 +492,8 @@ public class BatchGenerationService {
                 request.targetIds(),
                 request.mode(),
                 request.getCountPerItemOrDefault(),
-                request.aspectRatio(),
-                request.model()
+                resolvedAspectRatio,
+                resolvedModel
         );
 
         log.info("批量生成道具画像任务已提交 - jobId: {}", job.getId());
@@ -513,23 +502,17 @@ public class BatchGenerationService {
         return BatchGenerateResponse.pending(job.getId(), request.targetIds().size());
     }
 
-    /**
-     * 单个道具生成
-     *
-     * <p>为单个道具生成图片资产
-     *
-     * @param projectId 项目ID
-     * @param propId 项目道具ID
-     * @param aspectRatio 画幅比例(可选)
-     * @param model 模型名称(可选)
-     * @return 批量生成响应(包含jobId和状态)
-     * @throws BusinessException 当项目不存在、无权限或道具ID无效时抛出
-     */
     public BatchGenerateResponse generateSingleProp(Long projectId, Long propId,
                                                       String aspectRatio, String model) {
+        return generateSingleProp(projectId, propId, aspectRatio, model, null);
+    }
+
+    public BatchGenerateResponse generateSingleProp(Long projectId, Long propId,
+                                                      String aspectRatio, String model, String customPrompt) {
         Long userId = UserContext.getUserId();
         log.info("单个道具生成 - userId: {}, projectId: {}, propId: {}",
                 userId, projectId, propId);
+        rejectGuidedCustomPrompt(userId, projectId, customPrompt);
 
         // 复用批量生成逻辑
         BatchGenerateRequest request = new BatchGenerateRequest(
@@ -541,6 +524,18 @@ public class BatchGenerationService {
         );
 
         return generatePropsBatch(projectId, request);
+    }
+
+    private void rejectGuidedCustomPrompt(Long userId, Long projectId, String customPrompt) {
+        if (customPrompt == null || customPrompt.isBlank()) return;
+        Project project = validateProjectAccess(userId, projectId);
+        if (Integer.valueOf(1).equals(project.getGuided())) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "引导演示项目不支持自定义提示词，请使用已准备好的介绍描述");
+        }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     /**
@@ -564,8 +559,12 @@ public class BatchGenerationService {
                 referenceImageUrls != null ? referenceImageUrls.size() : 0);
 
         // 验证项目存在性和权限
-        validateProjectAccess(userId, projectId);
+        Project project = validateProjectAccess(userId, projectId);
+        if (Integer.valueOf(1).equals(project.getGuided()) && customPrompt != null && !customPrompt.isBlank()) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "引导演示项目不支持自定义提示词，请使用已准备好的画面描述");
+        }
         validateShotIds(projectId, java.util.List.of(shotId));
+        assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_SHOT_IMG");
 
         String resolvedModel = model != null ? model : aiProperties.getImage().getDefaultModel();
         String resolvedAspectRatio = imageProvider.validateImageConfiguration(
@@ -681,6 +680,14 @@ public class BatchGenerationService {
         if (!shot.getProjectId().equals(projectId)) {
             throw new BusinessException(ResultCode.ACCESS_DENIED, "分镜不属于该项目");
         }
+        if (Integer.valueOf(1).equals(project.getGuided())) {
+            String storedPrompt = shot.getScriptText() == null ? "" : shot.getScriptText().trim();
+            String incomingPrompt = request.prompt() == null ? "" : request.prompt().trim();
+            if (!incomingPrompt.isEmpty() && !incomingPrompt.equals(storedPrompt)) {
+                throw new BusinessException(ResultCode.PARAM_INVALID, "引导演示项目不支持自定义提示词，请使用已准备好的画面描述");
+            }
+        }
+        assertTargetsIdle(projectId, java.util.List.of(shotId), "BATCH_GEN_VIDEO", "SINGLE_SHOT_VIDEO");
 
         // 3. 场景画像资产为强制项：解析不到可用的场景画像时禁止生成
         String sceneImageUrl = resolveSceneImageUrl(projectId, request.scene());
@@ -849,6 +856,34 @@ public class BatchGenerationService {
         return project;
     }
 
+    /**
+     * 同一镜头已有未结束的单项或批量任务时拒绝再提交。
+     * 这样不会重复扣费，后完成的旧任务也不会另写一条更新的资产盖住已采用结果。
+     */
+    private void assertTargetsIdle(Long projectId, List<Long> targetIds, String... jobTypes) {
+        if (targetIds == null || targetIds.isEmpty()) {
+            return;
+        }
+        List<Job> activeJobs = jobMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Job>()
+                .eq(Job::getProjectId, projectId)
+                .in(Job::getJobType, java.util.Arrays.asList(jobTypes))
+                .in(Job::getStatus, java.util.Arrays.asList("PENDING", "RUNNING")));
+        if (activeJobs == null || activeJobs.isEmpty()) {
+            return;
+        }
+        List<Long> jobIds = activeJobs.stream().map(Job::getId).toList();
+        List<JobItem> busyItems = jobItemMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<JobItem>()
+                .in(JobItem::getJobId, jobIds)
+                .eq(JobItem::getTargetType, "SHOT")
+                .in(JobItem::getTargetId, targetIds)
+                .in(JobItem::getStatus, java.util.Arrays.asList("PENDING", "RUNNING")));
+        if (busyItems == null || busyItems.isEmpty()) {
+            return;
+        }
+        String ids = busyItems.stream().map(JobItem::getTargetId).distinct().map(String::valueOf).collect(java.util.stream.Collectors.joining("、"));
+        throw new BusinessException(ResultCode.JOB_TARGET_BUSY, "镜头 " + ids + " 已有进行中的生成，请等它结束后再提交");
+    }
+
     private void validateShotIds(Long projectId, List<Long> shotIds) {
         if (shotIds == null || shotIds.isEmpty()) {
             return;
@@ -938,8 +973,8 @@ public class BatchGenerationService {
             String size, String customPrompt, List<MediaPromptSnapshots.Reference> references,
             int count, String mode) {
         boolean video = stage.equals("SHOT_VIDEO");
-        String resolvedModel = model != null ? model : video ? aiProperties.getVideo().getModel() : aiProperties.getImage().getDefaultModel();
-        String resolvedRatio = ratio != null ? ratio : video ? aiProperties.getVideo().getDefaultAspectRatio() : aiProperties.getImage().getDefaultAspectRatio();
+        String resolvedModel = hasText(model) ? model : video ? aiProperties.getVideo().getModel() : aiProperties.getImage().getDefaultModel();
+        String resolvedRatio = hasText(ratio) ? ratio : video ? aiProperties.getVideo().getDefaultAspectRatio() : aiProperties.getImage().getDefaultAspectRatio();
         var parameters = new java.util.HashMap<String,Object>();
         parameters.put("model", resolvedModel);
         parameters.put("aspectRatio", video ? resolvedRatio : imageProvider.validateImageConfiguration(resolvedModel, resolvedRatio));

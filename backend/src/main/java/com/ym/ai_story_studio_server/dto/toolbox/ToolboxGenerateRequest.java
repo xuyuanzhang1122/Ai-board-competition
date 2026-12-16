@@ -1,7 +1,7 @@
 package com.ym.ai_story_studio_server.dto.toolbox;
 
+import com.ym.ai_story_studio_server.validation.MediaReferenceUrl;
 import jakarta.validation.constraints.*;
-import org.hibernate.validator.constraints.URL;
 
 import java.util.Collections;
 import java.util.List;
@@ -131,12 +131,12 @@ public record ToolboxGenerateRequest(
          * <p>IMAGE: 作为参考图进行图生图
          * <p>VIDEO: 作为首帧参考图进行图生视频
          */
-        List<@URL(message = "参考图URL格式不正确") String> referenceImageUrls,
+        List<@MediaReferenceUrl(message = "参考图URL格式不正确") String> referenceImageUrls,
 
         /**
          * 参考图URL(兼容旧字段)
          */
-        @URL(message = "参考图URL格式不正确")
+        @MediaReferenceUrl(message = "参考图URL格式不正确")
         String referenceImageUrl,
 
         /**

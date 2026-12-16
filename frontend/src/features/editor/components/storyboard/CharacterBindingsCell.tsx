@@ -29,28 +29,33 @@ export function CharacterBindingsCell({ bindings, shot }: CharacterBindingsCellP
   return (
     <>
       <div className="grid w-full grid-cols-3 gap-1.5">
-        {shot.characters.slice(0, 5).map((character) => {
-          const projectCharacter = bindings.characters.find(
-            (item) => item.id === character.characterId,
-          )
-          return (
-            <BindingTile
-              imageUrl={character.thumbnailUrl}
-              key={character.bindingId}
-              name={character.characterName}
-              previewKey={`character-${character.bindingId}`}
-              previewVariant="detail"
-              description={
-                projectCharacter?.finalDescription ||
-                projectCharacter?.overrideDescription ||
-                projectCharacter?.description
-              }
-              onClick={() => bindings.openCharacter(character.characterId)}
-              onRemove={() => void run(() => bindings.unbind(character.bindingId), '移除角色失败')}
-            />
-          )
-        })}
-        {shot.characters.length > 5 ? <Tag>+{shot.characters.length - 5}</Tag> : null}
+        {shot.characters
+          .slice(0, shot.characters.length > 5 ? 4 : 5)
+          .map((character) => {
+            const projectCharacter = bindings.characters.find(
+              (item) => item.id === character.characterId,
+            )
+            return (
+              <BindingTile
+                imageUrl={character.thumbnailUrl}
+                key={character.bindingId}
+                name={character.characterName}
+                previewKey={`character-${character.bindingId}`}
+                description={
+                  projectCharacter?.finalDescription ||
+                  projectCharacter?.overrideDescription ||
+                  projectCharacter?.description
+                }
+                onClick={() => bindings.openCharacter(character.characterId)}
+                onRemove={() => void run(() => bindings.unbind(character.bindingId), '移除角色失败')}
+              />
+            )
+          })}
+        {shot.characters.length > 5 ? (
+          <Tag className="!m-0 flex aspect-square items-center justify-center">
+            +{shot.characters.length - 4}
+          </Tag>
+        ) : null}
         <Button
           className="!aspect-square !h-auto"
           icon={Plus}

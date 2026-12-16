@@ -411,6 +411,11 @@ public class AsyncImageTaskService {
                 task.getUserId(),
                 task.getTaskIndex()
         );
+        if (isJobOrItemCanceled(task.getJobId(), task.getShotId())) {
+            log.info("Rabbit图片任务已被取消（如已套用本地备选方案），忽略迟到结果 - generationTaskId: {}, jobId: {}, shotId: {}",
+                    generationTaskId, task.getJobId(), task.getShotId());
+            return;
+        }
         String resultUrl = persistImageResult(
                 images.get(0).url(), task.getProviderTaskId(), ctx
         );
@@ -422,6 +427,11 @@ public class AsyncImageTaskService {
     /** 生成结果统一收尾：上传OSS → 资产落库 → 扣费 → 子项SUCCEEDED → 聚合父Job。 */
     private void completeWithImageData(String imageData, String apiTaskId, ImageTaskContext ctx) {
         try {
+            if (isJobOrItemCanceled(ctx.parentJobId(), ctx.shotId())) {
+                log.info("图片任务已被取消（如已套用本地备选方案），忽略迟到结果 - jobId: {}, shotId: {}",
+                        ctx.parentJobId(), ctx.shotId());
+                return;
+            }
             String ossUrl = persistImageResult(imageData, apiTaskId, ctx);
             markItemSucceeded(ctx.parentJobId(), ctx.shotId(), ossUrl);
             log.info("图片生成成功处理完成 - jobId: {}, shotId: {}", ctx.parentJobId(), ctx.shotId());
@@ -430,6 +440,29 @@ public class AsyncImageTaskService {
             log.error("图片生成成功处理失败 - jobId: {}, shotId: {}", ctx.parentJobId(), ctx.shotId(), e);
             handleImageTaskFailure(ctx, "图片处理失败: " + e.getMessage());
         }
+    }
+
+    private boolean isJobOrItemCanceled(Long parentJobId, Long shotId) {
+        if (parentJobId == null) {
+            return false;
+        }
+        Job parent = jobMapper.selectById(parentJobId);
+        if (parent != null && "CANCELED".equals(parent.getStatus())) {
+            return true;
+        }
+        if (shotId != null) {
+            JobItem item = jobItemMapper.selectOne(
+                    new LambdaQueryWrapper<JobItem>()
+                            .eq(JobItem::getJobId, parentJobId)
+                            .eq(JobItem::getTargetType, "SHOT")
+                            .eq(JobItem::getTargetId, shotId)
+                            .last("LIMIT 1")
+            );
+            if (item != null && "CANCELED".equals(item.getStatus())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 统一的图片持久化/资产/计费步骤，返回本地资产URL。 */
@@ -686,19 +719,30 @@ public class AsyncImageTaskService {
 
     private String downloadAndUploadToOss(String imageUrl, Long jobId, int index) {
         try {
-            URL url = new URL(imageUrl);
-            URLConnection connection = url.openConnection();
-            connection.setConnectTimeout(30000);
-            connection.setReadTimeout(60000);
-
-            String contentType = connection.getContentType();
-            if (contentType == null) {
-                contentType = "image/jpeg";
+            java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(15))
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .build();
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(imageUrl))
+                    .timeout(java.time.Duration.ofSeconds(60))
+                    .header("User-Agent", "Mozilla/5.0")
+                    .GET()
+                    .build();
+            java.net.http.HttpResponse<byte[]> response = http.send(request,
+                    java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new BusinessException(ResultCode.OSS_ERROR, "图片下载失败, HTTP状态码: " + response.statusCode());
             }
+            String contentType = response.headers().firstValue("content-type")
+                    .map(value -> value.split(";")[0].trim())
+                    .filter(value -> !value.isBlank())
+                    .orElse("image/png");
             String fileName = String.format("ai_image_%d_%d%s", jobId, index, getExtensionFromContentType(contentType));
-            try (InputStream inputStream = connection.getInputStream()) {
+            try (InputStream inputStream = new ByteArrayInputStream(response.body())) {
                 return storageService.uploadAsset(inputStream, fileName, contentType);
             }
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("图片下载或上传失败 - url: {}", imageUrl, e);
             throw new BusinessException(ResultCode.OSS_ERROR, "图片下载失败: " + e.getMessage());

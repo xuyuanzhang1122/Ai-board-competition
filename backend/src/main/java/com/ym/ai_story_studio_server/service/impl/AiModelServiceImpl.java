@@ -38,12 +38,15 @@ public class AiModelServiceImpl implements AiModelService {
 
     @Override
     public List<ModelVO> getEnabledModelsByType(String type) {
-        catalog.refreshIfStale();
+        if ("LANGUAGE".equalsIgnoreCase(type)) {
+            catalog.refreshIfStale();
+        }
         log.info("[AiModelService] 查询模型类型: {}", type);
 
         QueryWrapper<AiModel> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("type", type)
-                    .eq("enabled", 1).eq("upstream_present", 1)
+                    .eq("enabled", 1)
+                    .eq("upstream_present", 1)
                     .orderByAsc("sort_order");
 
         List<AiModel> models = aiModelMapper.selectList(queryWrapper);

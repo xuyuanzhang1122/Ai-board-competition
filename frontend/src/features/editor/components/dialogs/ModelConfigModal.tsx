@@ -68,8 +68,16 @@ export function ModelConfigModal({ onClose, open }: ModelConfigModalProps) {
         })
         setLocalValues((previous) => ({
           ...previous,
+          characterImageModel: imageModels.some((model) => model.code === previous.characterImageModel)
+            ? previous.characterImageModel : (imageModels[0]?.code ?? ''),
           languageModel: languageModels.some((model) => model.code === previous.languageModel)
             ? previous.languageModel : '',
+          sceneImageModel: imageModels.some((model) => model.code === previous.sceneImageModel)
+            ? previous.sceneImageModel : (imageModels[0]?.code ?? ''),
+          shotImageModel: imageModels.some((model) => model.code === previous.shotImageModel)
+            ? previous.shotImageModel : (imageModels[0]?.code ?? ''),
+          videoModel: videoModels.some((model) => model.code === previous.videoModel)
+            ? previous.videoModel : (videoModels[0]?.code ?? ''),
         }))
       })
       .catch((error) => {

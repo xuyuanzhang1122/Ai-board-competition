@@ -1,5 +1,11 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 
+import {
+  DEFAULT_IMAGE_MODEL,
+  DEFAULT_VIDEO_MODEL,
+  VERIFIED_IMAGE_MODELS,
+  VERIFIED_VIDEO_MODELS,
+} from '@/features/toolbox/constants/toolbox-models'
 import { normalizeTextPreference } from '@/shared/constants/text-models'
 
 export interface ModelConfigData {
@@ -20,18 +26,35 @@ export type ModelConfigStoreHook = UseBoundStore<StoreApi<ModelConfigStore>>
 
 const STORAGE_KEY = 'competition_model_config_v2'
 
-// 文本需从当前可用目录主动选择；图片/视频尚未完成接入核验，不能恢复旧偏好。
+// 文本需从当前可用目录主动选择；图片/视频默认使用已核验的 Agnes 模型（可切换至智谱备用）。
 export const DEFAULT_MODEL_CONFIG: ModelConfigData = {
-  characterImageModel: '',
+  characterImageModel: DEFAULT_IMAGE_MODEL,
   languageModel: '',
-  sceneImageModel: '',
-  shotImageModel: '',
-  videoModel: '',
+  sceneImageModel: DEFAULT_IMAGE_MODEL,
+  shotImageModel: DEFAULT_IMAGE_MODEL,
+  videoModel: DEFAULT_VIDEO_MODEL,
+}
+
+const normalizeImagePreference = (value?: string): string => {
+  const trimmed = value?.trim()
+  return trimmed && (VERIFIED_IMAGE_MODELS as readonly string[]).includes(trimmed)
+    ? trimmed
+    : DEFAULT_IMAGE_MODEL
+}
+
+const normalizeVideoPreference = (value?: string): string => {
+  const trimmed = value?.trim()
+  return trimmed && (VERIFIED_VIDEO_MODELS as readonly string[]).includes(trimmed)
+    ? trimmed
+    : DEFAULT_VIDEO_MODEL
 }
 
 const normalizeConfig = (config: Partial<ModelConfigData>): ModelConfigData => ({
-  ...DEFAULT_MODEL_CONFIG,
+  characterImageModel: normalizeImagePreference(config.characterImageModel),
   languageModel: normalizeTextPreference(config.languageModel),
+  sceneImageModel: normalizeImagePreference(config.sceneImageModel),
+  shotImageModel: normalizeImagePreference(config.shotImageModel),
+  videoModel: normalizeVideoPreference(config.videoModel),
 })
 
 const loadConfig = (): ModelConfigData => {

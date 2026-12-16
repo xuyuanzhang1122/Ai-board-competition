@@ -4,8 +4,11 @@ import {
   type BatchGenerationAction,
   batchGenerationReducer,
   type BatchGenerationState,
+  type BatchScopeShot,
   buildBatchRequest,
   createInitialBatchState,
+  splitBusyTargets,
+  summarizeBatchScope,
 } from './batch-operation-state'
 
 vi.mock('@/shared/api/client', () => ({
@@ -118,6 +121,44 @@ describe('batch operation state', () => {
     expect(state.submitting).toBe(false)
     expect(state.error).toBe('network error')
     expect(state.open).toBe(true)
+  })
+
+  it('freezes checked shots, drops duplicates, and counts only missing or failed items', () => {
+    const shots: BatchScopeShot[] = [
+      { id: 2, imageStatus: 'READY', shotNo: 2, videoStatus: 'NONE' },
+      { id: 1, imageStatus: 'NONE', shotNo: 1, videoStatus: 'FAILED' },
+      { id: 1, imageStatus: 'NONE', shotNo: 1, videoStatus: 'FAILED' },
+      { id: 3, imageStatus: 'GENERATING', shotNo: 3, videoStatus: 'READY' },
+    ]
+    const summary = summarizeBatchScope(shots, createInitialBatchState('image'), '')
+    expect(summary.frozenIds).toEqual([1, 2, 3])
+    expect(summary.uniqueCount).toBe(3)
+    expect(summary.pendingCount).toBe(1)
+    expect(summary.scopeLabel).toBe('1、2、3')
+    expect(summary.modelLabel).toBe('未选择模型')
+    expect(summary.budgetLabel).toContain('0')
+  })
+
+  it('counts every unique shot when the mode is all', () => {
+    const shots: BatchScopeShot[] = [
+      { id: 4, imageStatus: 'READY', shotNo: 4, videoStatus: 'READY' },
+    ]
+    const summary = summarizeBatchScope(
+      shots,
+      { ...createInitialBatchState('video'), mode: 'ALL' },
+      'cogvideox-flash',
+    )
+    expect(summary.pendingCount).toBe(1)
+    expect(summary.modelLabel).toBe('cogvideox-flash')
+  })
+
+  it('keeps generating shots out of a second submit', () => {
+    const shots: BatchScopeShot[] = [
+      { id: 1, imageStatus: 'GENERATING', shotNo: 1, videoStatus: 'NONE' },
+      { id: 2, imageStatus: 'FAILED', shotNo: 2, videoStatus: 'READY' },
+    ]
+    expect(splitBusyTargets(shots, 'image', [1, 2])).toEqual({ busy: [1], idle: [2] })
+    expect(splitBusyTargets(shots, 'video', [1, 2])).toEqual({ busy: [], idle: [1, 2] })
   })
 
   it('builds the batch request from state and ordered target ids', () => {

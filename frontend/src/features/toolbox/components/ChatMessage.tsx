@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import type { ChatMessage } from '../api'
 import { isActiveTask } from '../store'
+import { guideLabel } from '../guide-label'
 import { MediaTaskCard } from './MediaTaskCard'
 
 export function ConversationMessage({
@@ -18,7 +19,7 @@ export function ConversationMessage({
   if (message.role === 'USER')
     return (
       <div className="toolbox-user-row">
-        <div className="toolbox-user-bubble">{message.content}</div>
+        <div className="toolbox-user-bubble">{guideLabel(message.content)}</div>
       </div>
     )
   const active = isActiveTask(message)

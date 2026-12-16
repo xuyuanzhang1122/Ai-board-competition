@@ -20,9 +20,41 @@ export interface ChatMessage {
   status: MessageStatus
   type: MessageType
 }
+export interface GuideOption {
+  label: string
+  token: string
+}
+export interface GuideAssetIntro {
+  description: string
+  id: string
+  name: string
+  type: 'CHARACTER' | 'PROP' | 'SCENE' | string
+}
+export interface GuideTopic {
+  id: string
+  kind: string
+  materials?: string
+  summary: string
+  title: string
+}
+export interface GuideCatalog {
+  enabled: boolean
+  topics: GuideTopic[]
+}
+export interface ChatWorkspace {
+  assets?: GuideAssetIntro[]
+  brainstormDraftId: number | null
+  creationDraftId: number | null
+  hint: string
+  options?: GuideOption[]
+  phase: string
+  projectId: number | null
+  topicId?: string | null
+}
 export interface SessionDetail {
   messages: ChatMessage[]
   session: ChatSession
+  workspace?: ChatWorkspace | null
 }
 export interface SendCommand {
   aspectRatio?: string
@@ -38,6 +70,9 @@ export interface AcceptedMessage {
 }
 const base = '/toolbox/chat'
 export const toolboxApi = {
+  guide(): Promise<GuideCatalog> {
+    return api.get(`${base}/guide`)
+  },
   getSessions(): Promise<ChatSession[]> {
     return api.get(`${base}/sessions`)
   },
@@ -55,5 +90,8 @@ export const toolboxApi = {
   },
   deleteSession(id: number): Promise<void> {
     return api.delete(`${base}/sessions/${id}`)
+  },
+  exportStoryboard(id: number): Promise<Blob> {
+    return api.get(`${base}/sessions/${id}/export`, { responseType: 'blob' })
   },
 }

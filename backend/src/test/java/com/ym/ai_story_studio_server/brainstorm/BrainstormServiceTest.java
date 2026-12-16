@@ -185,5 +185,34 @@ class BrainstormServiceTest {
         String exported=json.writeValueAsString(service.export(d.id()).get("modelExecutions"));
         assertThat(exported).contains("frozen actual prompt","maxTokens","4096","official","inputTokens","outputTokens").doesNotContain("unrelatedPrivateField","omit");
     }
+    @Test void guidedRunMarksPresetSourcesApprovedAndFailsFastOnAskUser() throws Exception {
+        for (var card : com.ym.ai_story_studio_server.conversation.GuideTopics.cards()) {
+            var topicBrief = com.ym.ai_story_studio_server.conversation.GuideTopics.brief(card.id());
+            var d = service.create(new Create(UUID.randomUUID().toString(), topicBrief));
+            var r = service.generateGuided(d.id(), new Generate(UUID.randomUUID().toString(), d.revision(), "deepseek-flash"),
+                    com.ym.ai_story_studio_server.conversation.GuideTopics.factType(card.id()));
+            String sourcesJson = db.queryForObject("SELECT sources_json FROM brainstorm_runs WHERE id=?", String.class, r.id());
+            assertThat(sourcesJson).contains("\"reviewStatus\":\"APPROVED\"").contains("\"trustedPreset\":true");
+            assertThat(db.queryForObject("SELECT max_tools FROM brainstorm_runs WHERE id=?", Integer.class, r.id())).isEqualTo(2);
+            assertThat(db.queryForObject("SELECT max_pages FROM brainstorm_runs WHERE id=?", Integer.class, r.id())).isZero();
+
+            String sourceId = topicBrief.sources().get(0).id();
+            var d1 = new Direction("d1", "方向一", "角度一", "核心一", List.of("起", "承", "转"), "激昂", "看海", List.of(sourceId), List.of("改编说明"));
+            var d2 = new Direction("d2", "方向二", "角度二", "核心二", List.of("起", "承", "合"), "温暖", "回望", List.of(sourceId), List.of("改编说明"));
+            decide(r, json.writeValueAsString(Map.of("tool", "finish", "arguments", Map.of("outline", new Outline(List.of(d1, d2), null, "")))));
+            assertThat(service.detail(d.id()).runs().get(0).status()).isEqualTo("SUCCEEDED");
+        }
+
+        // Verify ask_user in a guided run fails fast without looping
+        var eightBrief = com.ym.ai_story_studio_server.conversation.GuideTopics.brief("eight-immortals");
+        var dFail = service.create(new Create(UUID.randomUUID().toString(), eightBrief));
+        var rFail = service.generateGuided(dFail.id(), new Generate(UUID.randomUUID().toString(), dFail.revision(), "deepseek-flash"), "民间传说");
+        int callsBefore = mockingDetails(text).getInvocations().size();
+        decide(rFail, "{\"tool\":\"ask_user\",\"arguments\":{\"question\":\"请补充已审核来源\"}}");
+        var failedRun = service.detail(dFail.id()).runs().get(0);
+        assertThat(failedRun.status()).isEqualTo("FAILED");
+        assertThat(failedRun.error()).contains("模型没有给出方向");
+        assertThat(mockingDetails(text).getInvocations().size()).isEqualTo(callsBefore);
+    }
     Direction direction(String id) {return new Direction(id,"标题","角度","信息",List.of("情节"),"情绪","行动",List.of(),List.of("纯虚构"));}
 }

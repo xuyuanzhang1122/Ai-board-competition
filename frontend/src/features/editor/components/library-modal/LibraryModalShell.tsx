@@ -235,7 +235,7 @@ function LibraryCard<T extends LibraryAssetType>({
           </div>
         )}
 
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/90 p-2 opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#181c22]/85 p-2 opacity-0 backdrop-blur-[2px] transition-opacity group-hover:opacity-100">
           {showingCategorySelect ? (
             <div className="w-full">
               <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg bg-slate-100 p-2">
